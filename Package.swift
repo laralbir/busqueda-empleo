@@ -8,7 +8,8 @@ let package = Package(
     ],
     products: [
         .library(name: "EmpleoCore", targets: ["EmpleoCore"]),
-        .library(name: "EmpleoStorage", targets: ["EmpleoStorage"])
+        .library(name: "EmpleoStorage", targets: ["EmpleoStorage"]),
+        .library(name: "EmpleoPortals", targets: ["EmpleoPortals"])
     ],
     targets: [
         .target(
@@ -23,6 +24,10 @@ let package = Package(
                 .linkedFramework("Security")
             ]
         ),
+        .target(
+            name: "EmpleoPortals",
+            dependencies: ["EmpleoCore", "EmpleoStorage"]
+        ),
         .testTarget(
             name: "EmpleoCoreTests",
             dependencies: ["EmpleoCore"]
@@ -30,6 +35,10 @@ let package = Package(
         .testTarget(
             name: "EmpleoStorageTests",
             dependencies: ["EmpleoStorage", "EmpleoCore"]
+        ),
+        .testTarget(
+            name: "EmpleoPortalsTests",
+            dependencies: ["EmpleoPortals", "EmpleoCore", "EmpleoStorage"]
         )
     ]
 )
