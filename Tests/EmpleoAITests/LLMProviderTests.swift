@@ -132,6 +132,29 @@ struct LLMProviderTests {
         #expect(geminiCalls.last?.url.path.contains("/models/models/") == false)
         #expect(geminiCalls.last?.url.path.contains("/models/gemini-3.1-pro-preview:generateContent") == true)
 
+        // HTTP 404 deprecated model retry test
+        let retryHTTP = MockAIHTTPClient { req in
+            if req.url.path.contains("gemini-2.5-pro:generateContent") {
+                let err404 = """
+                {
+                  "error": {
+                    "code": 404,
+                    "message": "This model models/gemini-2.5-pro is no longer available to new users. Please update your code to use models/gemini-3.1-pro-preview for the latest features.",
+                    "status": "NOT_FOUND"
+                  }
+                }
+                """
+                return HTTPResponse(statusCode: 404, body: Data(err404.utf8))
+            }
+            return HTTPResponse(statusCode: 200, body: Data(#"{"candidates":[{"content":{"parts":[{"text":"OK tras reintento"}]}}],"usageMetadata":{"promptTokenCount":50,"candidatesTokenCount":10}}"#.utf8))
+        }
+        let retried = try await AntigravityGeminiClient(httpClient: retryHTTP)
+            .complete(model: geminiConfig, systemPrompt: "sys", userPrompt: "usr", apiKey: "gem-key")
+        #expect(retried.content == "OK tras reintento")
+        let retryCalls = await retryHTTP.calls
+        #expect(retryCalls.count == 2)
+        #expect(retryCalls.last?.url.path.contains("/models/gemini-3.1-pro-preview:generateContent") == true)
+
         let oaiMock = MockAIHTTPClient { _ in
             let body = """
             {

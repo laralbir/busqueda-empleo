@@ -50,6 +50,7 @@ public final class AppState {
             let repo = try await EmpleoRepository()
             self.repository = repo
             await reloadAll()
+            await repairLegacyModelsIfNeeded()
             self.launchAgentInstalled = LaunchAgentManager.isInstalled()
             startDaemonStatusPolling()
         } catch {
@@ -580,6 +581,79 @@ public final class AppState {
         guard let ref = model.apiKeySecretRef, !ref.isEmpty else { return false }
         let value = try? await secretStore.getSecret(forKey: ref)
         return value != nil && !(value?.isEmpty ?? true)
+    }
+
+    public func fetchAvailableModels(
+        provider: LLMProviderType,
+        endpointURL: String,
+        existingModel: LLMModelConfig?,
+        typedAPIKey: String
+    ) async -> (options: [AvailableModelOption], hint: String) {
+        let curated = ModelCatalogService.curatedPresets(for: provider)
+        let trimmedTyped = typedAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedKey: String?
+        if !trimmedTyped.isEmpty {
+            resolvedKey = trimmedTyped
+        } else if let ref = existingModel?.apiKeySecretRef, !ref.isEmpty {
+            resolvedKey = try? await secretStore.getSecret(forKey: ref)
+        } else {
+            resolvedKey = nil
+        }
+
+        do {
+            let live = try await ModelCatalogService().fetchLiveModels(
+                provider: provider,
+                endpointURL: endpointURL,
+                apiKey: resolvedKey
+            )
+            return (live, "\(live.count) modelo(s) cargados desde \(provider.displayName).")
+        } catch {
+            let reason = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            return (curated, "Mostrando lista recomendada (\(reason)).")
+        }
+    }
+
+    private func repairLegacyModelsIfNeeded() async {
+        guard let repo = repository else { return }
+        var repairedNotes: [String] = []
+
+        for idx in llmModels.indices {
+            if llmModels[idx].provider == .antigravityGemini {
+                let lowId = llmModels[idx].modelIdentifier
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                    .lowercased()
+                if lowId == "gemini-2.5-pro" || lowId == "models/gemini-2.5-pro" {
+                    llmModels[idx].modelIdentifier = "gemini-3.1-pro-preview"
+                    repairedNotes.append("\(llmModels[idx].name): gemini-2.5-pro -> gemini-3.1-pro-preview")
+                }
+            } else if llmModels[idx].provider == .ollama,
+                      OllamaClient.isEmbeddingModelName(llmModels[idx].modelIdentifier),
+                      llmModels[idx].capabilities != [.embedding] {
+                llmModels[idx].capabilities = [.embedding]
+                llmModels[idx].priority = min(llmModels[idx].priority, 5)
+                repairedNotes.append("\(llmModels[idx].name): marcado como solo Embeddings")
+            }
+        }
+
+        guard !repairedNotes.isEmpty else { return }
+        do {
+            try await repo.saveLLMModels(llmModels)
+            let summary = repairedNotes.joined(separator: "; ")
+            await logActivity(
+                level: .info,
+                category: .ai,
+                action: "Migración automática de modelos IA",
+                message: summary
+            )
+            statusBanner = "Modelos actualizados automáticamente: \(summary)"
+        } catch {
+            await logActivity(
+                level: .warning,
+                category: .ai,
+                action: "Aviso migración modelos",
+                message: error.localizedDescription
+            )
+        }
     }
 
     public func discoverOllamaModels(endpoint: String = "http://localhost:11434") async {

@@ -2,6 +2,15 @@
 
 Todos los cambios notables de **EmpleoRadar** se documentan en este archivo siguiendo [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [Conventional Commits v1.0.0](https://www.conventionalcommits.org/en/v1.0.0/).
 
+## [0.5.0] - 2026-12-01
+
+### Added
+- **Desplegable de Modelos Disponibles en Vivo (`ModelCatalogService`)**: Nuevo selector desplegable en la hoja **Añadir / Editar Modelo** con carga en tiempo real desde Google Gemini (`/v1beta/models`), Ollama (`/api/tags`), Antigravity CLI (`agy models`), Claude API (`/v1/models`) y OpenAI-compatible (`/v1/models`), manteniendo edición libre de IDs personalizados y presets curados.
+
+### Fixed
+- **Migración Automática al Arrancar (`repairLegacyModelsIfNeeded`)**: Actualiza automáticamente registros guardados en SQLite que aún conservaban `"gemini-2.5-pro"` hacia `"gemini-3.1-pro-preview"` y repara modelos `"bge-m3*"` heredados a capacidades exclusivas de embeddings.
+- **Reintento Automático ante HTTP 404 en Gemini API**: `AntigravityGeminiClient` detecta mensajes de modelo deprecado de Google y reintenta automáticamente contra el modelo de reemplazo sugerido en la respuesta.
+
 ## [0.4.0] - 2026-12-01
 
 ### Added
