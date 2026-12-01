@@ -39,7 +39,8 @@ public struct OpenAICompatibleClient: LLMClient, EmbeddingClient {
             url: url,
             method: "POST",
             headers: headers,
-            body: bodyData
+            body: bodyData,
+            timeoutInterval: 120
         ))
         guard (200..<300).contains(response.statusCode) else {
             throw AIError.httpError(statusCode: response.statusCode, body: String(data: response.body, encoding: .utf8) ?? "")
@@ -95,7 +96,8 @@ public struct OpenAICompatibleClient: LLMClient, EmbeddingClient {
             url: url,
             method: "POST",
             headers: headers,
-            body: bodyData
+            body: bodyData,
+            timeoutInterval: 60
         ))
         guard (200..<300).contains(response.statusCode) else {
             throw AIError.httpError(statusCode: response.statusCode, body: String(data: response.body, encoding: .utf8) ?? "")

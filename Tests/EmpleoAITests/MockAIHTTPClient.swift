@@ -7,6 +7,7 @@ actor MockAIHTTPClient: HTTPClient {
         let method: String
         let headers: [String: String]
         let bodyText: String
+        let timeoutInterval: TimeInterval
     }
 
     private let handler: @Sendable (HTTPRequest) async throws -> HTTPResponse
@@ -18,7 +19,7 @@ actor MockAIHTTPClient: HTTPClient {
 
     func send(_ request: HTTPRequest) async throws -> HTTPResponse {
         let bodyStr = request.body.flatMap { String(data: $0, encoding: .utf8) } ?? ""
-        calls.append(RecordedCall(url: request.url, method: request.method, headers: request.headers, bodyText: bodyStr))
+        calls.append(RecordedCall(url: request.url, method: request.method, headers: request.headers, bodyText: bodyStr, timeoutInterval: request.timeoutInterval))
         return try await handler(request)
     }
 }

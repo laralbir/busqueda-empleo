@@ -20,7 +20,7 @@ public struct OllamaClient: LLMClient, EmbeddingClient {
         guard let url = URL(string: "\(clean)/api/tags") else {
             throw AIError.invalidEndpoint(baseURL)
         }
-        let response = try await httpClient.send(HTTPRequest(url: url, headers: ["Accept": "application/json"]))
+        let response = try await httpClient.send(HTTPRequest(url: url, headers: ["Accept": "application/json"], timeoutInterval: 15))
         guard (200..<300).contains(response.statusCode) else {
             throw AIError.httpError(statusCode: response.statusCode, body: String(data: response.body, encoding: .utf8) ?? "")
         }
@@ -53,7 +53,8 @@ public struct OllamaClient: LLMClient, EmbeddingClient {
             url: url,
             method: "POST",
             headers: ["Content-Type": "application/json", "Accept": "application/json"],
-            body: bodyData
+            body: bodyData,
+            timeoutInterval: 180
         ))
         guard (200..<300).contains(response.statusCode) else {
             throw AIError.httpError(statusCode: response.statusCode, body: String(data: response.body, encoding: .utf8) ?? "")
@@ -91,7 +92,8 @@ public struct OllamaClient: LLMClient, EmbeddingClient {
             url: embedURL,
             method: "POST",
             headers: ["Content-Type": "application/json", "Accept": "application/json"],
-            body: bodyData
+            body: bodyData,
+            timeoutInterval: 60
         ))
 
         if response.statusCode == 404 {
@@ -127,7 +129,8 @@ public struct OllamaClient: LLMClient, EmbeddingClient {
             url: legacyURL,
             method: "POST",
             headers: ["Content-Type": "application/json", "Accept": "application/json"],
-            body: bodyData
+            body: bodyData,
+            timeoutInterval: 60
         ))
         guard (200..<300).contains(response.statusCode) else {
             throw AIError.httpError(statusCode: response.statusCode, body: String(data: response.body, encoding: .utf8) ?? "")
