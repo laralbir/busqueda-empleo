@@ -40,7 +40,8 @@ public struct ClaudeClient: LLMClient {
                 "x-api-key": apiKey,
                 "anthropic-version": "2023-06-01"
             ],
-            body: bodyData
+            body: bodyData,
+            timeoutInterval: 120
         ))
         guard (200..<300).contains(response.statusCode) else {
             throw AIError.httpError(statusCode: response.statusCode, body: String(data: response.body, encoding: .utf8) ?? "")

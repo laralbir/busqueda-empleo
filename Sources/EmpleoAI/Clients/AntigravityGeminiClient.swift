@@ -100,7 +100,8 @@ public struct AntigravityGeminiClient: LLMClient {
             url: url,
             method: "POST",
             headers: headers,
-            body: bodyData
+            body: bodyData,
+            timeoutInterval: 120
         ))
     }
 

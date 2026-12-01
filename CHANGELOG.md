@@ -2,6 +2,11 @@
 
 Todos los cambios notables de **EmpleoRadar** se documentan en este archivo siguiendo [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [Conventional Commits v1.0.0](https://www.conventionalcommits.org/en/v1.0.0/).
 
+## [0.5.1] - 2026-12-01
+
+### Fixed
+- **Timeouts por proveedor para modelos IA**: Eliminado el límite fijo de 25 segundos compartido en `URLSessionHTTPClient` (`HTTPRequest.timeoutInterval` configurable y `URLSession` con 300s máximo). Ahora Ollama local dispone de **180 s** (`/api/chat`), Gemini/Claude/OpenAI de **120 s**, embeddings de **60 s** y portales de **30 s**.
+
 ## [0.5.0] - 2026-12-01
 
 ### Added

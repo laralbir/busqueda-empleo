@@ -1,7 +1,7 @@
 import Foundation
 
 public enum AppVersion {
-    public static let current = "0.5.0"
+    public static let current = "0.5.1"
     public static let githubOwner = "laralbir"
     public static let githubRepo = "busqueda-empleo"
 }
