@@ -48,6 +48,9 @@ struct LLMProviderTests {
         #expect(response.inputTokens == 120)
         #expect(response.outputTokens == 45)
         #expect(response.estimatedCostUSD == 0)
+
+        let ollamaCalls = await client.calls
+        #expect(ollamaCalls.last?.timeoutInterval == 180)
     }
 
     @Test("ClaudeClient sends Anthropic headers and computes token usage and cost")
@@ -89,6 +92,7 @@ struct LLMProviderTests {
         let calls = await client.calls
         #expect(calls.first?.headers["x-api-key"] == "sk-ant-test")
         #expect(calls.first?.headers["anthropic-version"] == "2023-06-01")
+        #expect(calls.first?.timeoutInterval == 120)
     }
 
     @Test("AntigravityGeminiClient and OpenAICompatibleClient parse responses and usage metadata")
@@ -131,6 +135,7 @@ struct LLMProviderTests {
         let geminiCalls = await geminiClientMock.calls
         #expect(geminiCalls.last?.url.path.contains("/models/models/") == false)
         #expect(geminiCalls.last?.url.path.contains("/models/gemini-3.1-pro-preview:generateContent") == true)
+        #expect(geminiCalls.last?.timeoutInterval == 120)
 
         // HTTP 404 deprecated model retry test
         let retryHTTP = MockAIHTTPClient { req in
@@ -175,5 +180,7 @@ struct LLMProviderTests {
             .complete(model: oaiConfig, systemPrompt: "sys", userPrompt: "usr", apiKey: "oai-key")
         #expect(oaiResp.content == "Respuesta OpenAI")
         #expect(oaiResp.inputTokens == 300)
+        let oaiCalls = await oaiMock.calls
+        #expect(oaiCalls.last?.timeoutInterval == 120)
     }
 }

@@ -6,12 +6,20 @@ public struct HTTPRequest: Sendable {
     public var method: String
     public var headers: [String: String]
     public var body: Data?
+    public var timeoutInterval: TimeInterval
 
-    public init(url: URL, method: String = "GET", headers: [String: String] = [:], body: Data? = nil) {
+    public init(
+        url: URL,
+        method: String = "GET",
+        headers: [String: String] = [:],
+        body: Data? = nil,
+        timeoutInterval: TimeInterval = 30
+    ) {
         self.url = url
         self.method = method
         self.headers = headers
         self.body = body
+        self.timeoutInterval = timeoutInterval
     }
 }
 
@@ -30,9 +38,16 @@ public protocol HTTPClient: Sendable {
 }
 
 public struct URLSessionHTTPClient: HTTPClient {
+    public static let defaultSession: URLSession = {
+        let config = URLSessionConfiguration.default
+        config.timeoutIntervalForRequest = 300
+        config.timeoutIntervalForResource = 300
+        return URLSession(configuration: config)
+    }()
+
     private let session: URLSession
 
-    public init(session: URLSession = .shared) {
+    public init(session: URLSession = URLSessionHTTPClient.defaultSession) {
         self.session = session
     }
 
@@ -40,12 +55,12 @@ public struct URLSessionHTTPClient: HTTPClient {
         var urlRequest = URLRequest(url: request.url)
         urlRequest.httpMethod = request.method
         urlRequest.httpBody = request.body
-        urlRequest.timeoutInterval = 25
+        urlRequest.timeoutInterval = request.timeoutInterval
         for (key, value) in request.headers {
             urlRequest.setValue(value, forHTTPHeaderField: key)
         }
         if urlRequest.value(forHTTPHeaderField: "User-Agent") == nil {
-            urlRequest.setValue("EmpleoRadar/0.1.0 (macOS; +https://github.com/laralbir/busqueda-empleo)", forHTTPHeaderField: "User-Agent")
+            urlRequest.setValue("EmpleoRadar/\(AppVersion.current) (macOS; +https://github.com/laralbir/busqueda-empleo)", forHTTPHeaderField: "User-Agent")
         }
 
         let (data, response) = try await session.data(for: urlRequest)
