@@ -2,6 +2,17 @@
 
 Todos los cambios notables de **EmpleoRadar** se documentan en este archivo siguiendo [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [Conventional Commits v1.0.0](https://www.conventionalcommits.org/en/v1.0.0/).
 
+## [0.4.0] - 2026-12-01
+
+### Added
+- **Copia de Seguridad Completa (`BackupService` + `EmpleoBackupArchive`)**: Exportación (`Exportar Backup…` con `NSSavePanel` / `Backup Rápido` en `exports/`) y restauración (`Restaurar Backup…`) en formato JSON para perfil/CV, horario de contacto, criterios, reglas de rechazo, empresas baneadas, portales, servidores MCP, modelos IA, roles, daemon y, opcionalmente, ofertas, CVs adaptados y guías de entrevista (manteniendo las API Keys protegidas en Keychain sin exportarlas en texto plano).
+
+### Fixed
+- **Antigravity / Gemini API (HTTP 404 `gemini-2.5-pro`)**: Actualizado el modelo por defecto de `.antigravityGemini` a `gemini-3.1-pro-preview`, normalización automática del prefijo `models/` en `AntigravityGeminiClient` y ampliación del diagnóstico de error HTTP a 450 caracteres.
+- **Ollama `bge-m3:latest` heredado (`HTTP 400 does not support chat`)**: `ModelHealthTester`, `AIOrchestrator`, `OllamaPresetBuilder` y `discoverOllamaModels` ahora reconocen y reparan automáticamente cualquier modelo de embeddings para probarlo vía `/api/embed` y excluirlo de `/api/chat`.
+- **Parser HTML fallback (`Disponible en Google Play`)**: Descartados enlaces boilerplate de tiendas de apps, redes sociales y páginas legales/footer en `ParsingHelpers.extractHTMLFallbackOffers`.
+- **Workflows CI/Release (`ci.yml`, `release.yml`)**: Reducidos los jobs redundantes en `macos-15` para evitar timeouts y correos masivos por saturación temporal de runners.
+
 ## [0.3.0] - 2026-12-01
 
 ### Added
