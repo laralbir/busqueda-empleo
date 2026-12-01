@@ -95,6 +95,7 @@ struct EmpleoRepositoryTests {
             fullName: "Carlos Dev",
             headline: "Staff Swift Engineer",
             email: "carlos@example.com",
+            contactSchedule: "L-V 18:00 a 20:30",
             personalWebsite: "https://carlos.dev",
             portfolioURL: "https://portfolio.carlos.dev",
             experiences: [

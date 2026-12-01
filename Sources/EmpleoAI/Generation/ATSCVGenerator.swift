@@ -36,12 +36,14 @@ public struct ATSCVGenerator: Sendable {
         PERFIL REAL DEL CANDIDATO:
         Nombre: \(profile.fullName)
         Titular: \(profile.headline)
+        Horario preferido de contacto: \(profile.contactSchedule ?? "No especificado")
         Resumen actual: \(profile.summary)
         Web personal: \(profile.personalWebsite ?? "N/A") | Portfolio: \(profile.portfolioURL ?? "N/A")
         Habilidades: \(profile.skills.map(\.name).joined(separator: ", "))
         Experiencia: \(profile.experiences.map { "\($0.role) en \($0.company): \($0.highlights.joined(separator: "; "))" }.joined(separator: "\n"))
         Formación: \(profile.education.map { "\($0.degree) - \($0.institution)" }.joined(separator: "; "))
         Proyectos: \(profile.projects.map { "\($0.name): \($0.description)" }.joined(separator: "; "))
+        Instrucción adicional: si se indica un horario preferido de contacto, menciónalo de forma natural al cierre de la carta de presentación.
         """
 
         let exec = try await orchestrator.execute(task: .cvGeneration, systemPrompt: systemPrompt, userPrompt: userPrompt)
@@ -91,6 +93,9 @@ public struct ATSCVGenerator: Sendable {
             .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
         lines.append(contactParts.joined(separator: " · "))
+        if let schedule = profile.contactSchedule?.trimmingCharacters(in: .whitespacesAndNewlines), !schedule.isEmpty {
+            lines.append("Horario de contacto: \(schedule)")
+        }
         lines.append("")
         lines.append("## Resumen Profesional")
         lines.append(cv.professionalSummary)
@@ -148,8 +153,12 @@ public struct ATSCVGenerator: Sendable {
         }.joined(separator: "\n")
 
         let eduHTML = cv.education.map { "<li><strong>\(esc($0.degree))</strong> — \(esc($0.institution)) (\(esc($0.startYear))–\(esc($0.endYear ?? "")))</li>" }.joined()
-        let contacts = [profile.email, profile.phone, profile.location, profile.personalWebsite, profile.portfolioURL]
-            .compactMap { $0 }.filter { !$0.isEmpty }.map(esc).joined(separator: " | ")
+        var contactItems = [profile.email, profile.phone, profile.location, profile.personalWebsite, profile.portfolioURL]
+            .compactMap { $0 }.filter { !$0.isEmpty }
+        if let schedule = profile.contactSchedule?.trimmingCharacters(in: .whitespacesAndNewlines), !schedule.isEmpty {
+            contactItems.append("Horario de contacto: \(schedule)")
+        }
+        let contacts = contactItems.map(esc).joined(separator: " | ")
 
         return """
         <!DOCTYPE html>

@@ -37,7 +37,8 @@ let package = Package(
             dependencies: ["EmpleoCore", "EmpleoStorage", "EmpleoPortals"],
             linkerSettings: [
                 .linkedFramework("CoreText"),
-                .linkedFramework("CoreGraphics")
+                .linkedFramework("CoreGraphics"),
+                .linkedFramework("PDFKit")
             ]
         ),
         .target(

@@ -15,6 +15,7 @@ struct CVGeneratorAndPDFTests {
             email: "carlos@example.com",
             phone: "+34 600 123 456",
             location: "Madrid, España",
+            contactSchedule: "L-V 18:00-20:30",
             summary: "Ingeniero de software con 8 años de experiencia desarrollando apps nativas macOS e iOS en Swift.",
             personalWebsite: "https://carlosgarcia.dev",
             portfolioURL: "https://portfolio.carlosgarcia.dev",
@@ -143,7 +144,9 @@ struct CVGeneratorAndPDFTests {
         #expect(material.tailoredCV.tailoredExperiences.count == 1)
         #expect(material.tailoredCV.tailoredExperiences[0].company == "FinTech Madrid SL")
         #expect(material.markdownCV.contains("Carlos García"))
+        #expect(material.markdownCV.contains("L-V 18:00-20:30"))
         #expect(material.htmlCV.contains("<html"))
+        #expect(material.htmlCV.contains("L-V 18:00-20:30"))
         #expect(material.autoApplyAssessment.riskLevel == .low)
 
         let pdfData = try ATSPDFRenderer.render(profile: profile, cv: material.tailoredCV)
@@ -152,6 +155,7 @@ struct CVGeneratorAndPDFTests {
         #expect((pdfDoc?.pageCount ?? 0) >= 1)
         let extractedText = pdfDoc?.string ?? ""
         #expect(extractedText.contains("Carlos García"))
+        #expect(extractedText.contains("L-V 18:00-20:30"))
         #expect(extractedText.contains("Swift 6"))
         #expect(extractedText.contains("FinTech Madrid SL"))
     }

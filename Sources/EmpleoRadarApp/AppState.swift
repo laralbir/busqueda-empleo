@@ -324,6 +324,21 @@ public final class AppState {
         } catch { errorBanner = error.localizedDescription }
     }
 
+    public func importProfileFromCV(url: URL) async {
+        guard let repo = repository else { return }
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            let orchestrator = AIOrchestrator(repository: repo, secretStore: secretStore)
+            let imported = try await ProfileCVImporter.importProfile(from: url, orchestrator: orchestrator)
+            self.profile = imported
+            try await repo.saveCandidateProfile(imported)
+            statusBanner = "Perfil importado desde '\(url.lastPathComponent)'."
+        } catch {
+            errorBanner = "Error importando CV: \(error.localizedDescription)"
+        }
+    }
+
     public func saveCriteriaAndPortals() async {
         guard let repo = repository else { return }
         do {

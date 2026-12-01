@@ -1,5 +1,7 @@
+import AppKit
 import EmpleoCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct ProfileView: View {
     @Bindable var appState: AppState
@@ -15,6 +17,10 @@ struct ProfileView: View {
                     Text("Perfil Profesional del Candidato")
                         .font(.title2.bold())
                     Spacer()
+                    Button("Importar desde CV (PDF/MD/TXT)") {
+                        pickCVFile()
+                    }
+                    .disabled(appState.isBusy)
                     Button("Guardar Perfil") {
                         Task { await appState.saveProfile() }
                     }
@@ -38,6 +44,25 @@ struct ProfileView: View {
                         GridRow {
                             Text("Teléfono").frame(width: 140, alignment: .trailing)
                             TextField("+34 ...", text: $appState.profile.phone)
+                        }
+                        GridRow {
+                            Text("Horario de contacto").frame(width: 140, alignment: .trailing)
+                            VStack(alignment: .leading, spacing: 4) {
+                                TextField("Ej. L–V de 18:00 a 20:30 (o por email)", text: bindingOpt($appState.profile.contactSchedule))
+                                HStack(spacing: 6) {
+                                    Button("L–V 18:00–20:30") {
+                                        appState.profile.contactSchedule = "L–V de 18:00 a 20:30"
+                                    }
+                                    Button("Mediodía 14:00–15:30 y >18:00") {
+                                        appState.profile.contactSchedule = "L–V 14:00–15:30 y a partir de 18:00"
+                                    }
+                                    Button("Preferible email / WhatsApp") {
+                                        appState.profile.contactSchedule = "Preferible contacto previo por email o WhatsApp"
+                                    }
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                            }
                         }
                         GridRow {
                             Text("Ubicación").frame(width: 140, alignment: .trailing)
@@ -213,5 +238,20 @@ struct ProfileView: View {
             get: { binding.wrappedValue ?? "" },
             set: { binding.wrappedValue = $0.isEmpty ? nil : $0 }
         )
+    }
+
+    private func pickCVFile() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        var types: [UTType] = [.pdf, .plainText]
+        if let mdType = UTType(filenameExtension: "md") {
+            types.append(mdType)
+        }
+        panel.allowedContentTypes = types
+        if panel.runModal() == .OK, let url = panel.url {
+            Task { await appState.importProfileFromCV(url: url) }
+        }
     }
 }
