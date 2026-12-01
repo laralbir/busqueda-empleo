@@ -34,16 +34,28 @@ public enum OllamaPresetBuilder {
 
         var updatedModels = existingModels
 
+        func normalizeTag(_ raw: String) -> String {
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            return trimmed.hasSuffix(":latest") ? String(trimmed.dropLast(":latest".count)) : trimmed
+        }
+
         func ensureOllamaModel(
             identifier: String,
             capabilities: Set<AITaskType>,
-            priority: Int
+            priority: Int,
+            replaceCapabilities: Bool = false
         ) -> UUID {
+            let targetNorm = normalizeTag(identifier)
             if let idx = updatedModels.firstIndex(where: {
-                $0.provider == .ollama && $0.modelIdentifier == identifier
+                $0.provider == .ollama && normalizeTag($0.modelIdentifier) == targetNorm
             }) {
                 updatedModels[idx].isEnabled = true
-                updatedModels[idx].capabilities.formUnion(capabilities)
+                if replaceCapabilities {
+                    updatedModels[idx].capabilities = capabilities
+                    updatedModels[idx].priority = min(updatedModels[idx].priority, priority)
+                } else {
+                    updatedModels[idx].capabilities.formUnion(capabilities)
+                }
                 return updatedModels[idx].id
             }
             let newModel = LLMModelConfig(
@@ -68,7 +80,7 @@ public enum OllamaPresetBuilder {
         config.extractionModelId = ensureOllamaModel(identifier: resolvedExtraction, capabilities: extractionCaps, priority: 10)
         config.writingModelId = ensureOllamaModel(identifier: resolvedWriting, capabilities: writingCaps, priority: 12)
         config.interviewModelId = ensureOllamaModel(identifier: resolvedInterview, capabilities: interviewCaps, priority: 14)
-        config.embeddingModelId = ensureOllamaModel(identifier: resolvedEmbedding, capabilities: [.embedding], priority: 5)
+        config.embeddingModelId = ensureOllamaModel(identifier: resolvedEmbedding, capabilities: [.embedding], priority: 5, replaceCapabilities: true)
         config.orchestratorModelId = config.orchestratorModelId ?? config.extractionModelId
 
         let summary: [AIModelRole: String] = [

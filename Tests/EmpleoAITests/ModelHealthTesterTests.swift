@@ -70,4 +70,28 @@ struct ModelHealthTesterTests {
         #expect(results[3].isSuccess == false)
         #expect((results[3].errorMessage ?? "").contains("Falta la API Key"))
     }
+
+    @Test("Tests legacy bge-m3:latest with chat capabilities via /api/embed instead of /api/chat")
+    func testsLegacyBgeM3WithChatCapabilitiesViaEmbed() async throws {
+        let legacyEmbed = LLMModelConfig(
+            name: "Ollama bge-m3:latest",
+            provider: .ollama,
+            modelIdentifier: "bge-m3:latest",
+            endpointURL: "http://localhost:11434",
+            isLocal: true,
+            capabilities: [.triage, .deepAnalysis, .cvGeneration, .coverLetter]
+        )
+
+        let mockHTTP = MockAIHTTPClient { req in
+            if req.url.path == "/api/chat" {
+                return HTTPResponse(statusCode: 400, body: Data(#"{"error":"\"bge-m3:latest\" does not support chat"}"#.utf8))
+            }
+            #expect(req.url.path == "/api/embed")
+            return HTTPResponse(statusCode: 200, body: Data(#"{"embeddings":[[0.25,0.5,0.75]],"prompt_eval_count":4}"#.utf8))
+        }
+
+        let res = await ModelHealthTester(secretStore: InMemorySecretStore(), httpClient: mockHTTP).test(model: legacyEmbed)
+        #expect(res.isSuccess == true)
+        #expect(res.summary.contains("3 dimensiones"))
+    }
 }

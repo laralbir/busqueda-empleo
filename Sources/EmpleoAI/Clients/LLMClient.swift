@@ -45,7 +45,7 @@ public enum AIError: Error, LocalizedError, Sendable {
         case .invalidEndpoint(let url):
             return "Endpoint inválido: \(url)"
         case .httpError(let code, let body):
-            return "Error HTTP \(code) del proveedor IA: \(body.prefix(200))"
+            return "Error HTTP \(code) del proveedor IA: \(body.prefix(450))"
         case .invalidResponse(let msg):
             return "Respuesta inválida del modelo IA: \(msg)"
         case .cliBinaryNotFound(let tool, let searchedPaths):

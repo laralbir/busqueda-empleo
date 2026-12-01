@@ -27,7 +27,7 @@ git clone https://github.com/laralbir/busqueda-empleo.git
 cd busqueda-empleo
 ./scripts/setup-git-hooks.sh
 swift test
-./scripts/package-app.sh 0.3.0
+./scripts/package-app.sh 0.4.0
 ```
 
 ## Licencia

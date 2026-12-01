@@ -418,7 +418,7 @@ private struct LLMModelEditorSheet: View {
             inputCost = 3.0; outputCost = 15.0
             capabilities = [.deepAnalysis, .cvGeneration, .coverLetter, .interviewPrep, .orchestrator]
         case .antigravityGemini:
-            modelId = "gemini-2.5-pro"
+            modelId = "gemini-3.1-pro-preview"
             endpointURL = "https://generativelanguage.googleapis.com/v1beta"
             isLocal = false
             inputCost = 1.25; outputCost = 5.0
