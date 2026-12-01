@@ -54,8 +54,9 @@ public struct JoobleConnector: JobPortalConnector {
                 salaryMaxEUR: sal.max,
                 salaryPeriod: sal.period,
                 requiredLanguages: ParsingHelpers.extractLanguages(from: desc),
+                benefits: ParsingHelpers.extractBenefits(from: desc),
                 description: desc,
-                applicationChannel: .externalATS
+                applicationChannel: ParsingHelpers.extractEmail(from: desc) != nil ? .emailDirect : .externalATS
             )
         }
     }

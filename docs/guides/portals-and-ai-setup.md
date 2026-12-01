@@ -19,12 +19,26 @@
 
 > Todas las credenciales se almacenan exclusivamente en el **Llavero de macOS (Keychain)**, nunca en texto plano.
 
+### Servidores MCP de Portales de Empleo (Opcional)
+Si utilizas servidores **Model Context Protocol (MCP)** como `adzuna-mcp`, **Indeed MCP**, **JobSpy MCP** o actores MCP para portales españoles:
+1. En **Criterios y Portales -> Servidores MCP de Portales**, añade un servidor indicando si usa transporte **HTTP (Streamable HTTP)** o **Local (`stdio`)**.
+2. Pulsa **Descubrir Herramientas** (`tools/list`) y selecciona la herramienta de búsqueda de ofertas.
+3. Si el servidor HTTP requiere token, introdúcelo en el campo seguro (guardado en Keychain).
+
 ## 2. Modelos de IA y Orquestación
 
-### Opción Local Gratuita con Ollama
-1. Asegúrate de tener Ollama corriendo (`ollama serve`) y al menos un modelo descargado, por ejemplo:
+### Opción Local Gratuita con Ollama (Recomendada para Apple Silicon 16 GB)
+| Uso en EmpleoRadar | Modelo recomendado | Tamaño aprox. | Ventaja principal |
+|---|---|---|---|
+| **Triaje rápido y Orquestador** | `qwen3:8b` | ~5 GB | Rápido, JSON fiable, deja memoria libre |
+| **Redacción de CV ATS y Cartas en español** | `gemma3:12b` | ~7–8 GB | Español natural y persuasivo |
+| **Análisis de vacantes técnicas** | `qwen2.5-coder:14b` | ~9 GB | Excelente leyendo stacks técnicos |
+| **Modo ultraligero 24/7** | `qwen3:4b` | ~2.5 GB | Mínimo impacto en RAM |
+
+1. Asegúrate de tener Ollama corriendo (`ollama serve`) y descarga los modelos que necesites:
    ```bash
-   ollama pull qwen2.5-coder:14b
+   ollama pull qwen3:8b
+   ollama pull gemma3:12b
    ```
 2. En **Modelos IA**, pulsa **Detectar modelos Ollama** para registrar automáticamente tus modelos locales con coste `0 USD`.
 

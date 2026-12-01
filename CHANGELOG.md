@@ -2,6 +2,19 @@
 
 Todos los cambios notables de **EmpleoRadar** se documentan en este archivo siguiendo [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [Conventional Commits v1.0.0](https://www.conventionalcommits.org/en/v1.0.0/).
 
+## [0.2.0] - 2026-12-01
+
+### Added
+- **Horario de contacto (`contactSchedule`)**: Configurable en el perfil (con presets rápidos en `ProfileView`), incluido en los encabezados del CV ATS (Markdown, HTML y PDF CoreText), en el cierre de las cartas de presentación y en los borradores de aplicación asistida.
+- **Importador de CV existente (`ProfileCVImporter`)**: Importación directa desde archivos `.pdf` (`PDFKit`), `.md` y `.txt` hacia `CandidateProfile` vía `AIOrchestrator` con fallback heurístico offline.
+- **Soporte nativo MCP para Portales de Empleo (`MCPClient`, `MCPPortalConnector`)**: Cliente JSON-RPC 2.0 compatible con servidores MCP `streamableHTTP` y `stdio` locales (`initialize`, `tools/list`, `tools/call`) con autodescubrimiento y credenciales en Keychain.
+- **Calibración de Portales de España**: Extracción automática de beneficios en español y correo directo (`emailDirect`), fallback HTML sin JSON-LD en Tecnoempleo, Manfred e Infoempleo, y paginación configurable (`maxPages`) en InfoJobs, Adzuna y Tecnoempleo.
+- **Daemon 100% independiente de la GUI**: `empleo-daemon` ignora `SIGHUP` y se ejecuta en sesión desacoplada (`nohup` / `LaunchAgent`), manteniéndose activo aunque se cierre la app GUI (`Cmd+Q`) y reconectándose automáticamente al volver a abrirla.
+- **Notificaciones nativas macOS**: Alertas automáticas cuando el daemon detecta ofertas no rechazadas por encima del umbral configurable de viabilidad.
+- **Aplicación Asistida Segura (`AssistedApplicationService`)**: Cola de confirmación con preparación automática de PDF ATS + borrador `mailto:` y envío confirmado vía API oficial InfoJobs OAuth2.
+- **Icono nativo macOS (`AppIcon.icns`)**: Nuevo icono diseñado para EmpleoRadar integrado en `scripts/package-app.sh` vía `scripts/build-icns.swift` + `iconutil`.
+- **Guía de modelos Ollama** en [docs/guides/portals-and-ai-setup.md](docs/guides/portals-and-ai-setup.md) y `concurrency` en CI.
+
 ## [0.1.0] - 2026-12-01
 
 ### Added

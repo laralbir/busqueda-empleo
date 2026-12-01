@@ -15,12 +15,14 @@ public final class AppState {
     public var profile: CandidateProfile = CandidateProfile()
     public var criteria: SearchCriteria = SearchCriteria()
     public var portalSettings: [PortalSettings] = PortalSettings.defaults
+    public var mcpPortalServers: [MCPPortalServerConfig] = []
     public var llmModels: [LLMModelConfig] = []
     public var orchestratorConfig: OrchestratorConfig = OrchestratorConfig()
     public var daemonConfig: DaemonConfig = DaemonConfig()
     public var daemonStatus: DaemonStatusSnapshot = DaemonStatusSnapshot()
     public var daemonLogs: [DaemonLogEntry] = []
     public var materials: [GeneratedApplicationMaterial] = []
+    public var applicationDrafts: [ApplicationDraft] = []
     public var tokenSummary: TokenUsageSummary = TokenUsageSummary()
     public var tokenRecords: [TokenUsageRecord] = []
     public var updateCheck: UpdateCheckResult?
@@ -31,6 +33,7 @@ public final class AppState {
     public var errorBanner: String?
 
     private var repository: EmpleoRepository?
+    private var pollingTask: Task<Void, Never>?
     public let secretStore: KeychainSecretStore = KeychainSecretStore()
     public let daemonController: DaemonProcessController = DaemonProcessController()
     public let updater: GitHubReleaseUpdater = GitHubReleaseUpdater()
@@ -44,6 +47,7 @@ public final class AppState {
             self.repository = repo
             await reloadAll()
             self.launchAgentInstalled = LaunchAgentManager.isInstalled()
+            startDaemonStatusPolling()
         } catch {
             self.errorBanner = "Error inicializando base de datos: \(error.localizedDescription)"
         }
@@ -57,10 +61,12 @@ public final class AppState {
             profile = try await repo.loadCandidateProfile()
             criteria = try await repo.loadSearchCriteria()
             portalSettings = try await repo.loadPortalSettings()
+            mcpPortalServers = try await repo.listMCPPortalServers()
             llmModels = try await repo.listLLMModels()
             orchestratorConfig = try await repo.loadOrchestratorConfig()
             daemonConfig = try await repo.loadDaemonConfig()
             materials = try await repo.listGeneratedMaterials()
+            applicationDrafts = try await repo.listApplicationDrafts()
             tokenSummary = try await repo.tokenUsageSummary()
             tokenRecords = try await repo.listTokenUsage(limit: 50)
             daemonStatus = await daemonController.fetchStatus()
@@ -167,7 +173,11 @@ public final class AppState {
         isBusy = true
         defer { isBusy = false }
 
-        let aggregator = PortalAggregator.makeDefault(secretStore: secretStore)
+        let aggregator = PortalAggregator.makeDefault(
+            secretStore: secretStore,
+            portalSettings: portalSettings,
+            mcpServers: mcpPortalServers
+        )
         let enabled = Set(portalSettings.filter(\.isEnabled).map(\.portal))
         let report = await aggregator.fetchAll(criteria: criteria, enabledPortals: enabled)
 
@@ -314,6 +324,66 @@ public final class AppState {
         }
     }
 
+    // MARK: - Assisted Application
+
+    public func prepareAssistedDraft(for material: GeneratedApplicationMaterial) async {
+        guard let repo = repository else { return }
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            guard let offer = try await repo.findOffer(id: material.offerId) else {
+                errorBanner = "No se encontró la oferta asociada."
+                return
+            }
+            let service = AssistedApplicationService(repository: repo, secretStore: secretStore)
+            let draft = try await service.prepareDraft(offer: offer, profile: profile, material: material)
+            statusBanner = "Borrador preparado con PDF ATS en \(URL(fileURLWithPath: draft.attachmentPDFPath).lastPathComponent)."
+            await reloadAll()
+        } catch {
+            errorBanner = error.localizedDescription
+        }
+    }
+
+    public func openEmailDraft(_ draft: ApplicationDraft) {
+        let pdfURL = URL(fileURLWithPath: draft.attachmentPDFPath)
+        if FileManager.default.fileExists(atPath: pdfURL.path) {
+            NSWorkspace.shared.activateFileViewerSelecting([pdfURL])
+        }
+        if let mailURL = AssistedApplicationService.makeMailtoURL(for: draft) {
+            NSWorkspace.shared.open(mailURL)
+        }
+    }
+
+    public func submitInfoJobsDraft(_ draft: ApplicationDraft) async {
+        guard let repo = repository else { return }
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            let service = AssistedApplicationService(repository: repo, secretStore: secretStore)
+            _ = try await service.submitOfficialInfoJobsApplication(draft: draft)
+            statusBanner = "Candidatura enviada oficialmente vía API InfoJobs."
+            await reloadAll()
+        } catch {
+            errorBanner = error.localizedDescription
+        }
+    }
+
+    private func startDaemonStatusPolling() {
+        pollingTask?.cancel()
+        pollingTask = Task { [weak self] in
+            while let self, !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(5))
+                if Task.isCancelled { break }
+                let status = await self.daemonController.fetchStatus()
+                let logs = await self.daemonController.fetchLogs()
+                await MainActor.run {
+                    self.daemonStatus = status
+                    self.daemonLogs = logs
+                }
+            }
+        }
+    }
+
     // MARK: - Persistence Helpers
 
     public func saveProfile() async {
@@ -324,13 +394,41 @@ public final class AppState {
         } catch { errorBanner = error.localizedDescription }
     }
 
+    public func importProfileFromCV(url: URL) async {
+        guard let repo = repository else { return }
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            let orchestrator = AIOrchestrator(repository: repo, secretStore: secretStore)
+            let imported = try await ProfileCVImporter.importProfile(from: url, orchestrator: orchestrator)
+            self.profile = imported
+            try await repo.saveCandidateProfile(imported)
+            statusBanner = "Perfil importado desde '\(url.lastPathComponent)'."
+        } catch {
+            errorBanner = "Error importando CV: \(error.localizedDescription)"
+        }
+    }
+
     public func saveCriteriaAndPortals() async {
         guard let repo = repository else { return }
         do {
             try await repo.saveSearchCriteria(criteria)
             try await repo.savePortalSettings(portalSettings)
-            statusBanner = "Criterios, reglas de rechazo y portales guardados."
+            try await repo.saveMCPPortalServers(mcpPortalServers)
+            statusBanner = "Criterios, reglas de rechazo, portales y servidores MCP guardados."
         } catch { errorBanner = error.localizedDescription }
+    }
+
+    public func discoverMCPTools(for server: MCPPortalServerConfig, token: String?) async -> [MCPToolDescriptor] {
+        do {
+            let client = MCPClient()
+            let tools = try await client.listTools(server: server, bearerToken: token)
+            statusBanner = "MCP '\(server.name)' devolvió \(tools.count) herramienta(s)."
+            return tools
+        } catch {
+            errorBanner = "Error consultando MCP '\(server.name)': \(error.localizedDescription)"
+            return []
+        }
     }
 
     public func saveAIModelsAndOrchestrator() async {

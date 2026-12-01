@@ -71,22 +71,36 @@ public struct PortalAggregator: Sendable {
     public static func makeDefault(
         httpClient: HTTPClient = URLSessionHTTPClient(),
         secretStore: SecretStore,
-        rateLimits: [PortalSource: Double] = [:]
+        portalSettings: [PortalSettings] = PortalSettings.defaults,
+        mcpServers: [MCPPortalServerConfig] = []
     ) -> PortalAggregator {
-        PortalAggregator(connectors: [
-            InfoJobsConnector(httpClient: httpClient, secretStore: secretStore),
-            AdzunaConnector(httpClient: httpClient, secretStore: secretStore),
+        let settingsMap = Dictionary(uniqueKeysWithValues: portalSettings.map { ($0.portal, $0) })
+        var list: [any JobPortalConnector] = [
+            InfoJobsConnector(httpClient: httpClient, secretStore: secretStore, maxPages: settingsMap[.infoJobs]?.maxPages ?? 1),
+            AdzunaConnector(httpClient: httpClient, secretStore: secretStore, maxPages: settingsMap[.adzuna]?.maxPages ?? 1),
             JoobleConnector(httpClient: httpClient, secretStore: secretStore),
             RemotiveConnector(httpClient: httpClient),
             ArbeitnowConnector(httpClient: httpClient),
-            TecnoempleoConnector(httpClient: httpClient, requestDelaySeconds: rateLimits[.tecnoempleo] ?? 2.0),
-            ManfredConnector(httpClient: httpClient, requestDelaySeconds: rateLimits[.manfred] ?? 2.0),
-            InfoempleoConnector(httpClient: httpClient, requestDelaySeconds: rateLimits[.infoempleo] ?? 2.0)
-        ])
+            TecnoempleoConnector(
+                httpClient: httpClient,
+                requestDelaySeconds: settingsMap[.tecnoempleo]?.rateLimitSeconds ?? 2.0,
+                maxPages: settingsMap[.tecnoempleo]?.maxPages ?? 1
+            ),
+            ManfredConnector(httpClient: httpClient, requestDelaySeconds: settingsMap[.manfred]?.rateLimitSeconds ?? 2.0),
+            InfoempleoConnector(httpClient: httpClient, requestDelaySeconds: settingsMap[.infoempleo]?.rateLimitSeconds ?? 2.0)
+        ]
+
+        let mcpClient = MCPClient(httpClient: httpClient)
+        for server in mcpServers where server.isEnabled {
+            list.append(MCPPortalConnector(server: server, mcpClient: mcpClient, secretStore: secretStore))
+        }
+        return PortalAggregator(connectors: list)
     }
 
     public func fetchAll(criteria: SearchCriteria, enabledPortals: Set<PortalSource>) async -> PortalAggregationReport {
-        let activeConnectors = connectors.filter { enabledPortals.contains($0.portal) }
+        let activeConnectors = connectors.filter { connector in
+            connector.portal == .mcp || enabledPortals.contains(connector.portal)
+        }
         var collectedOffers: [JobOffer] = []
         var collectedErrors: [PortalFetchError] = []
 

@@ -91,9 +91,12 @@ public enum ATSPDFRenderer {
         appendLine(profile.fullName.isEmpty ? "Candidato" : profile.fullName, font: titleFont, spaceAfter: 2)
         appendLine(cv.targetTitle, font: subtitleFont, spaceAfter: 3)
 
-        let contacts = [profile.location, profile.email, profile.phone, profile.personalWebsite, profile.portfolioURL, profile.gitHubURL, profile.linkedInURL]
+        var contacts = [profile.location, profile.email, profile.phone, profile.personalWebsite, profile.portfolioURL, profile.gitHubURL, profile.linkedInURL]
             .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
+        if let schedule = profile.contactSchedule?.trimmingCharacters(in: .whitespacesAndNewlines), !schedule.isEmpty {
+            contacts.append("Horario de contacto: \(schedule)")
+        }
         if !contacts.isEmpty {
             appendLine(contacts.joined(separator: " | "), font: metaFont, spaceAfter: 10)
         }

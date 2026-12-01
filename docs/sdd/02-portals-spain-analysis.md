@@ -15,7 +15,8 @@ Evaluar los principales portales de empleo utilizados en España para determinar
 | **Tecnoempleo** | Portal tech líder en España | No pública | **Nivel 2 — Extractor HTML / JSON-LD `JobPosting`** | Pública sin login; rate limit >= 2s |
 | **Manfred** | Boutique tech España | No pública | **Nivel 2 — Extractor HTML / JSON-LD** | Pública sin login; rate limit >= 2s |
 | **Infoempleo** | Generalista España | No pública | **Nivel 2 — Extractor HTML / JSON-LD** | Pública sin login; rate limit >= 2s |
-| **LinkedIn / Indeed ES / Glassdoor** | Redes y metabuscadores | Restringida a partners B2B | **Nivel 3 — Importación manual + agregación vía Adzuna/Jooble** | Sin scraping ni evasión anti-bot |
+| **Servidores MCP (`PortalSource.mcp`)** | Indeed MCP, Adzuna MCP, JobSpy MCP, InfoJobs/Tecnoempleo MCP | **Protocolo estándar MCP (JSON-RPC 2.0)** | **Nivel 1B — Cliente MCP (`streamableHTTP` / `stdio`)** | Endpoint remoto (Bearer opcional en Keychain) o binario local |
+| **LinkedIn / Indeed ES / Glassdoor** | Redes y metabuscadores | Restringida a partners B2B | **Nivel 3 — Importación manual + agregación vía Adzuna/Jooble/MCP oficial** | Sin scraping ni evasión anti-bot |
 
 ## 3. Detalles de Implementación por Nivel
 
@@ -48,7 +49,14 @@ Evaluar los principales portales de empleo utilizados en España para determinar
   1. Muchas vacantes de empresas españolas en Indeed o LinkedIn aparecen indexadas legalmente a través de **Adzuna** y **Jooble**.
   2. El módulo `ManualOfferImporter` permite al usuario pegar en la GUI el texto de la oferta o su bloque JSON-LD/HTML para guardarla, filtrarla y generar CV/carta con el mismo flujo.
 
-## 4. Deduplicación y Tolerancia a Fallos
-- `PortalAggregator` ejecuta todos los conectores habilitados en paralelo usando `TaskGroup`.
-- El fallo de un portal (red caída, API key ausente, límite de tasa) devuelve un informe de error por portal sin abortar los resultados del resto.
-- `OfferDeduplicator` deduplica primero por `(portal, externalId)` y en segundo lugar por clave normalizada `(empresa, título)` conservando la información más rica (ej. salario o descripción más completa).
+## 4. Servidores MCP de Portales de Empleo (`MCPPortalConnector`)
+EmpleoRadar implementa un cliente nativo **Model Context Protocol (JSON-RPC 2.0)** compatible con:
+- **Transporte `streamableHTTP`**: Servidores MCP remotos (por ejemplo **Indeed MCP**, gateways **Apify MCP** para InfoJobs/Tecnoempleo o servidores corporativos HTTPS) con Bearer token opcional en Keychain.
+- **Transporte `stdio`**: Servidores MCP locales ejecutados bajo demanda (por ejemplo `adzuna-mcp`, `jobspy-mcp`, servidores Python/Node locales).
+- **Flujo estándar**: `initialize` -> `tools/list` (autodescubrimiento de herramientas desde la GUI) -> `tools/call` enviando los criterios de búsqueda (`query`, `location`, `country`, `salary_min`) y normalizando la salida JSON/texto a `[JobOffer]` con extracción automática de salarios, modalidad y beneficios.
+
+## 5. Deduplicación, Paginación y Tolerancia a Fallos
+- `PortalSettings.maxPages` permite recorrer múltiples páginas en conectores paginados (InfoJobs, Adzuna, Jooble, Tecnoempleo).
+- `PortalAggregator` ejecuta todos los conectores habilitados (incluyendo servidores MCP) en paralelo usando `TaskGroup`.
+- El fallo de un portal o servidor MCP devuelve un informe de error aislado sin abortar el resto.
+- `OfferDeduplicator` deduplica primero por `(portal, externalId)` y luego por `(empresa, título)` conservando la oferta más rica.
