@@ -10,7 +10,9 @@ let package = Package(
         .library(name: "EmpleoCore", targets: ["EmpleoCore"]),
         .library(name: "EmpleoStorage", targets: ["EmpleoStorage"]),
         .library(name: "EmpleoPortals", targets: ["EmpleoPortals"]),
-        .library(name: "EmpleoAI", targets: ["EmpleoAI"])
+        .library(name: "EmpleoAI", targets: ["EmpleoAI"]),
+        .library(name: "EmpleoDaemonCore", targets: ["EmpleoDaemonCore"]),
+        .executable(name: "empleo-daemon", targets: ["empleo-daemon"])
     ],
     targets: [
         .target(
@@ -37,6 +39,18 @@ let package = Package(
                 .linkedFramework("CoreGraphics")
             ]
         ),
+        .target(
+            name: "EmpleoDaemonCore",
+            dependencies: ["EmpleoCore", "EmpleoStorage", "EmpleoPortals", "EmpleoAI"],
+            linkerSettings: [
+                .linkedFramework("Network"),
+                .linkedFramework("CryptoKit")
+            ]
+        ),
+        .executableTarget(
+            name: "empleo-daemon",
+            dependencies: ["EmpleoCore", "EmpleoStorage", "EmpleoPortals", "EmpleoAI", "EmpleoDaemonCore"]
+        ),
         .testTarget(
             name: "EmpleoCoreTests",
             dependencies: ["EmpleoCore"]
@@ -55,6 +69,10 @@ let package = Package(
             linkerSettings: [
                 .linkedFramework("PDFKit")
             ]
+        ),
+        .testTarget(
+            name: "EmpleoDaemonTests",
+            dependencies: ["EmpleoDaemonCore", "EmpleoCore", "EmpleoStorage", "EmpleoPortals", "EmpleoAI"]
         )
     ]
 )
