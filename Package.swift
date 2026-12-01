@@ -9,7 +9,8 @@ let package = Package(
     products: [
         .library(name: "EmpleoCore", targets: ["EmpleoCore"]),
         .library(name: "EmpleoStorage", targets: ["EmpleoStorage"]),
-        .library(name: "EmpleoPortals", targets: ["EmpleoPortals"])
+        .library(name: "EmpleoPortals", targets: ["EmpleoPortals"]),
+        .library(name: "EmpleoAI", targets: ["EmpleoAI"])
     ],
     targets: [
         .target(
@@ -28,6 +29,14 @@ let package = Package(
             name: "EmpleoPortals",
             dependencies: ["EmpleoCore", "EmpleoStorage"]
         ),
+        .target(
+            name: "EmpleoAI",
+            dependencies: ["EmpleoCore", "EmpleoStorage", "EmpleoPortals"],
+            linkerSettings: [
+                .linkedFramework("CoreText"),
+                .linkedFramework("CoreGraphics")
+            ]
+        ),
         .testTarget(
             name: "EmpleoCoreTests",
             dependencies: ["EmpleoCore"]
@@ -39,6 +48,13 @@ let package = Package(
         .testTarget(
             name: "EmpleoPortalsTests",
             dependencies: ["EmpleoPortals", "EmpleoCore", "EmpleoStorage"]
+        ),
+        .testTarget(
+            name: "EmpleoAITests",
+            dependencies: ["EmpleoAI", "EmpleoCore", "EmpleoStorage", "EmpleoPortals"],
+            linkerSettings: [
+                .linkedFramework("PDFKit")
+            ]
         )
     ]
 )
