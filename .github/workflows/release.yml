@@ -1,20 +1,30 @@
 name: Release
 
 on:
-  push:
-    tags:
-      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag SemVer a empaquetar y publicar (ej. v0.3.0)'
+        required: true
+        type: string
 
 permissions:
   contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   release-macos:
     name: Build & Publish macOS Release
     runs-on: macos-15
+    timeout-minutes: 25
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
 
       - name: Run unit tests
         run: |
@@ -23,13 +33,15 @@ jobs:
 
       - name: Package EmpleoRadar.app
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
+          TAG="${{ inputs.tag }}"
+          VERSION="${TAG#v}"
           chmod +x scripts/package-app.sh
           ./scripts/package-app.sh "$VERSION"
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ inputs.tag }}
           files: |
             dist/EmpleoRadar-v*.zip
             dist/checksums.txt
