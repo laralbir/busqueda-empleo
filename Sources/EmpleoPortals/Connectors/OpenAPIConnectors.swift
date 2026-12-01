@@ -28,13 +28,22 @@ public struct RemotiveConnector: JobPortalConnector {
             guard let jobURL = URL(string: job.url) else { return nil }
             let desc = ParsingHelpers.stripHTML(job.description ?? "")
             let sal = ParsingHelpers.parseSpanishSalaryRange(from: job.salary ?? "")
+            let resolvedLoc = ParsingHelpers.resolveLocation(
+                rawLocation: loc,
+                title: job.title,
+                description: desc,
+                workMode: .remote
+            )
+            let coord = SpainGeoDatabase.coordinates(for: resolvedLoc)
             return JobOffer(
                 portal: .remotive,
                 externalId: String(job.id),
                 url: jobURL,
                 title: job.title,
                 company: job.companyName,
-                location: loc,
+                location: resolvedLoc,
+                latitude: coord?.latitude,
+                longitude: coord?.longitude,
                 workMode: .remote,
                 salaryMinEUR: sal.min,
                 salaryMaxEUR: sal.max,
@@ -48,13 +57,18 @@ public struct RemotiveConnector: JobPortalConnector {
 
     static func isRelevantToSpain(_ location: String) -> Bool {
         let norm = SpainGeoDatabase.normalize(location)
-        return norm.contains("spain")
-            || norm.contains("espana")
-            || norm.contains("europe")
-            || norm.contains("emea")
-            || norm.contains("worldwide")
-            || norm.contains("anywhere")
-            || norm.contains("eu")
+        let tokens = Set(
+            norm.components(separatedBy: CharacterSet.alphanumerics.inverted)
+                .filter { !$0.isEmpty }
+        )
+        return tokens.contains("spain")
+            || tokens.contains("espana")
+            || tokens.contains("europe")
+            || tokens.contains("emea")
+            || tokens.contains("worldwide")
+            || tokens.contains("anywhere")
+            || tokens.contains("eu")
+            || tokens.contains("es")
     }
 }
 
@@ -109,14 +123,24 @@ public struct ArbeitnowConnector: JobPortalConnector {
             }
             guard let jobURL = URL(string: row.url) else { return nil }
             let desc = ParsingHelpers.stripHTML(row.description ?? "")
+            let mode: WorkMode = row.remote ? .remote : .unknown
+            let resolvedLoc = ParsingHelpers.resolveLocation(
+                rawLocation: loc,
+                title: row.title,
+                description: desc,
+                workMode: mode
+            )
+            let coord = SpainGeoDatabase.coordinates(for: resolvedLoc)
             return JobOffer(
                 portal: .arbeitnow,
                 externalId: row.slug,
                 url: jobURL,
                 title: row.title,
                 company: row.companyName,
-                location: loc.isEmpty ? "Remoto UE" : loc,
-                workMode: row.remote ? .remote : .unknown,
+                location: resolvedLoc,
+                latitude: coord?.latitude,
+                longitude: coord?.longitude,
+                workMode: mode,
                 requiredLanguages: ParsingHelpers.extractLanguages(from: desc),
                 description: desc,
                 requirements: row.tags,

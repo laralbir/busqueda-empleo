@@ -196,3 +196,65 @@ public struct ApplicationDraft: Codable, Sendable, Equatable, Identifiable {
         self.sentAt = sentAt
     }
 }
+
+public struct InterviewQA: Codable, Sendable, Equatable, Identifiable {
+    public var id: UUID
+    public var category: String
+    public var question: String
+    public var suggestedAnswer: String
+
+    public init(
+        id: UUID = UUID(),
+        category: String,
+        question: String,
+        suggestedAnswer: String
+    ) {
+        self.id = id
+        self.category = category
+        self.question = question
+        self.suggestedAnswer = suggestedAnswer
+    }
+}
+
+public struct InterviewPrepGuide: Codable, Sendable, Equatable, Identifiable {
+    public var id: UUID
+    public var offerId: UUID
+    public var offerTitle: String
+    public var company: String
+    public var roleSummary: String
+    public var technicalQuestions: [InterviewQA]
+    public var behavioralQuestions: [InterviewQA]
+    public var questionsToAskCompany: [String]
+    public var gapMitigationTips: [String]
+    public var salaryNegotiationTips: [String]
+    public var modelUsed: String
+    public var createdAt: Date
+
+    public init(
+        id: UUID = UUID(),
+        offerId: UUID,
+        offerTitle: String,
+        company: String,
+        roleSummary: String,
+        technicalQuestions: [InterviewQA] = [],
+        behavioralQuestions: [InterviewQA] = [],
+        questionsToAskCompany: [String] = [],
+        gapMitigationTips: [String] = [],
+        salaryNegotiationTips: [String] = [],
+        modelUsed: String,
+        createdAt: Date = Date()
+    ) {
+        self.id = id
+        self.offerId = offerId
+        self.offerTitle = offerTitle
+        self.company = company
+        self.roleSummary = roleSummary
+        self.technicalQuestions = technicalQuestions
+        self.behavioralQuestions = behavioralQuestions
+        self.questionsToAskCompany = questionsToAskCompany
+        self.gapMitigationTips = gapMitigationTips
+        self.salaryNegotiationTips = salaryNegotiationTips
+        self.modelUsed = modelUsed
+        self.createdAt = createdAt
+    }
+}

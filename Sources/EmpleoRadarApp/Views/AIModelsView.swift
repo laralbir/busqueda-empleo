@@ -1,40 +1,74 @@
+import EmpleoAI
 import EmpleoCore
 import SwiftUI
 
 struct AIModelsView: View {
     @Bindable var appState: AppState
     @State private var ollamaEndpoint = "http://localhost:11434"
-    @State private var showAddModelSheet = false
+    @State private var editorTarget: EditorTarget?
 
-    @State private var newName = ""
-    @State private var newProvider: LLMProviderType = .claude
-    @State private var newModelId = "claude-sonnet-4-5"
-    @State private var newEndpoint = "https://api.anthropic.com/v1/messages"
-    @State private var newAPIKey = ""
-    @State private var newInputCost = 3.0
-    @State private var newOutputCost = 15.0
-    @State private var newPriority = 20
+    private struct EditorTarget: Identifiable {
+        let id = UUID()
+        let model: LLMModelConfig?
+    }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                HStack {
-                    Text("Modelos IA, Orquestador y Control de Tokens")
+                HStack(alignment: .center, spacing: 8) {
+                    Text("Modelos IA, Roles y Testeador")
                         .font(.title2.bold())
                     Spacer()
-                    Button("Detectar Ollama Local") {
+                    Button("Preset qwen3:8b + bge-m3") {
+                        Task { await appState.applyOllamaMultiRolePreset(endpoint: ollamaEndpoint) }
+                    }
+                    Button("Detectar CLIs (agy / claude)") {
+                        Task { await appState.detectLocalCLIProviders() }
+                    }
+                    Button("Detectar Ollama") {
                         Task { await appState.discoverOllamaModels(endpoint: ollamaEndpoint) }
                     }
-                    Button("Añadir Modelo") {
-                        showAddModelSheet = true
+                    Button("Probar Todos") {
+                        Task { await appState.testAllLLMModels() }
                     }
-                    Button("Guardar Configuración") {
+                    .disabled(appState.llmModels.isEmpty || appState.isBusy)
+
+                    Button("Añadir Modelo") {
+                        editorTarget = EditorTarget(model: nil)
+                    }
+                    Button("Guardar") {
                         Task { await appState.saveAIModelsAndOrchestrator() }
                     }
                     .buttonStyle(.borderedProminent)
                 }
 
-                GroupBox("Consumo y Presupuesto Nube (Modelos Locales = 0 USD)") {
+                GroupBox("Roles Especializados (Multi-Modelo)") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        rolePicker(
+                            title: "Extracción / Triaje (\(AIModelRole.extraction.envVarName)):",
+                            selection: $appState.orchestratorConfig.extractionModelId,
+                            candidates: generativeModels
+                        )
+                        rolePicker(
+                            title: "Redacción CV / Carta (\(AIModelRole.writing.envVarName)):",
+                            selection: $appState.orchestratorConfig.writingModelId,
+                            candidates: generativeModels
+                        )
+                        rolePicker(
+                            title: "Entrevistas (\(AIModelRole.interview.envVarName)):",
+                            selection: $appState.orchestratorConfig.interviewModelId,
+                            candidates: generativeModels
+                        )
+                        rolePicker(
+                            title: "Embeddings Semánticos (\(AIModelRole.embedding.envVarName)):",
+                            selection: $appState.orchestratorConfig.embeddingModelId,
+                            candidates: embeddingCandidates
+                        )
+                    }
+                    .padding(6)
+                }
+
+                GroupBox("Consumo y Presupuesto Nube (Modelos Locales / CLI = 0 USD API)") {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack(spacing: 24) {
                             VStack(alignment: .leading) {
@@ -54,7 +88,7 @@ struct AIModelsView: View {
                                 Text("Automático consciente de tokens").tag(OrchestratorStrategy.costAwareAuto)
                                 Text("Delegado a modelo orquestador").tag(OrchestratorStrategy.llmDelegated)
                             }
-                            Toggle("Solo modelos locales", isOn: $appState.orchestratorConfig.localOnlyMode)
+                            Toggle("Solo Ollama local", isOn: $appState.orchestratorConfig.localOnlyMode)
                             Toggle("Preferir local para triaje", isOn: $appState.orchestratorConfig.preferLocalForTriage)
                         }
 
@@ -91,21 +125,64 @@ struct AIModelsView: View {
                                 .frame(width: 260)
                         }
                         ForEach($appState.llmModels) { $model in
-                            HStack {
-                                Toggle("", isOn: $model.isEnabled)
-                                VStack(alignment: .leading) {
-                                    Text("\(model.name) (\(model.provider.displayName))").font(.headline)
-                                    Text("ID: \(model.modelIdentifier) · Prioridad: \(model.priority) · \(model.isLocal ? "Local (Gratis)" : "Nube ($\(model.inputCostPerMillionUSD)/$\(model.outputCostPerMillionUSD) 1M)")")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack {
+                                    Toggle("", isOn: $model.isEnabled)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("\(model.name) (\(model.provider.displayName))")
+                                            .font(.headline)
+                                        let costLabel: String = model.isLocal
+                                            ? "Local (Gratis)"
+                                            : (model.provider.isCLIProvider
+                                                ? "CLI sesión local (0 USD API)"
+                                                : "Nube ($\(model.inputCostPerMillionUSD)/$\(model.outputCostPerMillionUSD) 1M)")
+                                        Text("ID: \(model.modelIdentifier) · Prio: \(model.priority) · \(costLabel)")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                        Text("Capacidades: \(model.capabilities.map(\.displayName).sorted().joined(separator: ", "))")
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    Stepper("Prio \(model.priority)", value: $model.priority, in: 1...200)
+                                        .frame(width: 130)
+
+                                    if appState.testingModelIds.contains(model.id) {
+                                        ProgressView()
+                                            .controlSize(.small)
+                                            .frame(width: 66)
+                                    } else {
+                                        Button("Probar") {
+                                            let snapshot = model
+                                            Task { await appState.testLLMModel(snapshot) }
+                                        }
+                                    }
+
+                                    Button {
+                                        editorTarget = EditorTarget(model: model)
+                                    } label: {
+                                        Label("Editar", systemImage: "pencil")
+                                    }
+
+                                    Button(role: .destructive) {
+                                        let snapshot = model
+                                        Task { await appState.deleteLLMModel(snapshot) }
+                                    } label: {
+                                        Image(systemName: "trash")
+                                    }
                                 }
-                                Spacer()
-                                Stepper("Prio \(model.priority)", value: $model.priority, in: 1...200)
-                                    .frame(width: 140)
-                                Button(role: .destructive) {
-                                    let id = model.id
-                                    appState.llmModels.removeAll { $0.id == id }
-                                } label: { Image(systemName: "trash") }
+
+                                if let result = appState.modelTestResults[model.id] {
+                                    HStack(spacing: 6) {
+                                        Image(systemName: result.isSuccess ? "checkmark.circle.fill" : "xmark.octagon.fill")
+                                            .foregroundStyle(result.isSuccess ? .green : .red)
+                                        Text("\(result.latencyMs) ms · \(result.errorMessage ?? result.summary)")
+                                            .font(.caption)
+                                            .foregroundStyle(result.isSuccess ? .green : .red)
+                                            .textSelection(.enabled)
+                                    }
+                                    .padding(.leading, 26)
+                                }
                             }
                             Divider()
                         }
@@ -115,82 +192,243 @@ struct AIModelsView: View {
             }
             .padding()
         }
-        .sheet(isPresented: $showAddModelSheet) {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Nuevo Modelo IA").font(.headline)
-                Picker("Proveedor", selection: $newProvider) {
+        .sheet(item: $editorTarget) { target in
+            LLMModelEditorSheet(appState: appState, editingModel: target.model) {
+                editorTarget = nil
+            }
+        }
+    }
+
+    private var generativeModels: [LLMModelConfig] {
+        appState.llmModels.filter { !$0.capabilities.contains(.embedding) || $0.capabilities.count > 1 }
+    }
+
+    private var embeddingCandidates: [LLMModelConfig] {
+        let filtered = appState.llmModels.filter {
+            $0.capabilities.contains(.embedding) || $0.provider == .ollama || $0.provider == .openAICompatible
+        }
+        return filtered.isEmpty ? appState.llmModels : filtered
+    }
+
+    private func rolePicker(title: String, selection: Binding<UUID?>, candidates: [LLMModelConfig]) -> some View {
+        HStack {
+            Text(title)
+                .frame(width: 280, alignment: .leading)
+            Picker("", selection: selection) {
+                Text("Automático (por estrategia/prioridad)").tag(UUID?.none)
+                ForEach(candidates) { m in
+                    Text("\(m.name) (\(m.modelIdentifier))").tag(UUID?.some(m.id))
+                }
+            }
+        }
+    }
+}
+
+private struct LLMModelEditorSheet: View {
+    let appState: AppState
+    let editingModel: LLMModelConfig?
+    let onDismiss: () -> Void
+
+    @State private var name: String = ""
+    @State private var provider: LLMProviderType = .ollama
+    @State private var modelId: String = "qwen3:8b"
+    @State private var endpointURL: String = "http://localhost:11434"
+    @State private var isLocal: Bool = true
+    @State private var isEnabled: Bool = true
+    @State private var priority: Int = 50
+    @State private var maxContextTokens: Int = 32768
+    @State private var inputCost: Double = 0
+    @State private var outputCost: Double = 0
+    @State private var capabilities: Set<AITaskType> = [.triage, .extraction, .deepAnalysis, .cvGeneration, .coverLetter, .interviewPrep]
+    @State private var apiKeyInput: String = ""
+    @State private var clearAPIKey: Bool = false
+    @State private var hasStoredKey: Bool = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(editingModel == nil ? "Nuevo Modelo IA" : "Editar Modelo IA")
+                .font(.headline)
+
+            Form {
+                TextField("Alias / Nombre visible", text: $name)
+
+                Picker("Proveedor", selection: $provider) {
                     ForEach(LLMProviderType.allCases) { p in
                         Text(p.displayName).tag(p)
                     }
                 }
-                .onChange(of: newProvider) { _, newVal in
-                    switch newVal {
-                    case .ollama:
-                        newModelId = "qwen2.5-coder:14b"
-                        newEndpoint = "http://localhost:11434"
-                        newInputCost = 0; newOutputCost = 0
-                    case .claude:
-                        newModelId = "claude-sonnet-4-5"
-                        newEndpoint = "https://api.anthropic.com/v1/messages"
-                        newInputCost = 3.0; newOutputCost = 15.0
-                    case .antigravityGemini:
-                        newModelId = "gemini-2.5-pro"
-                        newEndpoint = "https://generativelanguage.googleapis.com/v1beta"
-                        newInputCost = 1.25; newOutputCost = 5.0
-                    case .openAICompatible:
-                        newModelId = "gpt-4o-mini"
-                        newEndpoint = "https://api.openai.com/v1/chat/completions"
-                        newInputCost = 0.15; newOutputCost = 0.60
+                .onChange(of: provider) { _, newVal in
+                    // Apply sensible defaults only when creating or switching away from unrelated defaults
+                    if editingModel == nil {
+                        applyDefaults(for: newVal)
+                    } else if !newVal.requiresAPIKey {
+                        isLocal = newVal.isLocalByDefault
+                        inputCost = 0
+                        outputCost = 0
                     }
                 }
 
-                TextField("Nombre visible", text: $newName)
-                TextField("Identificador del modelo", text: $newModelId)
-                TextField("Endpoint URL", text: $newEndpoint)
-                if !newProvider.isLocalByDefault {
-                    SecureField("API Key (se guardará en Keychain)", text: $newAPIKey)
-                    HStack {
-                        Text("USD / 1M in:")
-                        TextField("", value: $newInputCost, format: .number)
-                        Text("USD / 1M out:")
-                        TextField("", value: $newOutputCost, format: .number)
-                    }
-                }
+                TextField("Identificador del modelo", text: $modelId)
+                TextField(provider.isCLIProvider ? "Ruta binario CLI (o nombre)" : "Endpoint URL", text: $endpointURL)
+
                 HStack {
-                    Spacer()
-                    Button("Cancelar") { showAddModelSheet = false }
-                    Button("Guardar Modelo") {
-                        let id = UUID()
-                        let keyRef = newProvider.isLocalByDefault ? nil : "llm.key.\(id.uuidString)"
-                        let model = LLMModelConfig(
-                            id: id,
-                            name: newName.isEmpty ? newModelId : newName,
-                            provider: newProvider,
-                            modelIdentifier: newModelId,
-                            endpointURL: newEndpoint,
-                            isLocal: newProvider.isLocalByDefault,
-                            priority: newPriority,
-                            inputCostPerMillionUSD: newInputCost,
-                            outputCostPerMillionUSD: newOutputCost,
-                            apiKeySecretRef: keyRef
-                        )
-                        appState.llmModels.append(model)
-                        let secret = newAPIKey
-                        showAddModelSheet = false
-                        newName = ""; newAPIKey = ""
-                        Task {
-                            if let keyRef, !secret.isEmpty {
-                                try? await appState.secretStore.setSecret(secret, forKey: keyRef)
+                    Stepper("Prioridad: \(priority)", value: $priority, in: 1...200)
+                    TextField("Contexto máx.", value: $maxContextTokens, format: .number)
+                        .frame(width: 120)
+                }
+
+                HStack {
+                    Toggle("Habilitado", isOn: $isEnabled)
+                    Toggle("Es local (0 USD / permitido en modo offline)", isOn: $isLocal)
+                }
+
+                if provider.isCLIProvider {
+                    Text(provider == .antigravityCLI
+                        ? "Usa tu sesión autenticada de Antigravity (agy) sin API key. Ejecuta `agy models` para ver IDs o usa `default`."
+                        : "Usa tu sesión local de Claude CLI (claude) sin API key (ej. `sonnet`, `opus`).")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else if provider.requiresAPIKey {
+                    if editingModel != nil {
+                        HStack {
+                            Text(hasStoredKey && !clearAPIKey
+                                ? "Estado API Key: guardada en Keychain"
+                                : "Estado API Key: sin clave guardada")
+                                .font(.caption)
+                                .foregroundStyle(hasStoredKey && !clearAPIKey ? .green : .orange)
+                            Spacer()
+                            if hasStoredKey {
+                                Button(clearAPIKey ? "Mantener clave" : "Eliminar clave guardada") {
+                                    clearAPIKey.toggle()
+                                }
+                                .font(.caption)
                             }
-                            await appState.saveAIModelsAndOrchestrator()
                         }
                     }
-                    .buttonStyle(.borderedProminent)
+                    SecureField(
+                        editingModel == nil
+                            ? "API Key (se guardará en Keychain)"
+                            : "Nueva API Key (dejar vacío para conservar actual)",
+                        text: $apiKeyInput
+                    )
+                    if provider == .antigravityGemini {
+                        Text("Para la API HTTP de Gemini, obtén la clave en Google AI Studio (aistudio.google.com/apikey). Si prefieres no usar clave, elige 'Antigravity CLI (agy)'.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    HStack {
+                        Text("USD / 1M in:")
+                        TextField("", value: $inputCost, format: .number)
+                        Text("USD / 1M out:")
+                        TextField("", value: $outputCost, format: .number)
+                    }
+                }
+
+                GroupBox("Capacidades asignadas") {
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 6) {
+                        ForEach(AITaskType.allCases, id: \.self) { cap in
+                            Toggle(cap.displayName, isOn: Binding(
+                                get: { capabilities.contains(cap) },
+                                set: { enabled in
+                                    if enabled { capabilities.insert(cap) } else { capabilities.remove(cap) }
+                                }
+                            ))
+                        }
+                    }
+                    .padding(4)
                 }
             }
             .textFieldStyle(.roundedBorder)
-            .padding()
-            .frame(width: 480)
+
+            HStack {
+                Spacer()
+                Button("Cancelar", action: onDismiss)
+                Button(editingModel == nil ? "Guardar Modelo" : "Guardar Cambios") {
+                    let finalModel = LLMModelConfig(
+                        id: editingModel?.id ?? UUID(),
+                        name: name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? modelId : name.trimmingCharacters(in: .whitespacesAndNewlines),
+                        provider: provider,
+                        modelIdentifier: modelId.trimmingCharacters(in: .whitespacesAndNewlines),
+                        endpointURL: endpointURL.trimmingCharacters(in: .whitespacesAndNewlines),
+                        isLocal: isLocal,
+                        isEnabled: isEnabled,
+                        priority: priority,
+                        capabilities: capabilities.isEmpty ? [.triage] : capabilities,
+                        inputCostPerMillionUSD: inputCost,
+                        outputCostPerMillionUSD: outputCost,
+                        maxContextTokens: maxContextTokens,
+                        apiKeySecretRef: editingModel?.apiKeySecretRef
+                    )
+                    let keyToSave = apiKeyInput
+                    let shouldClear = clearAPIKey
+                    onDismiss()
+                    Task {
+                        await appState.upsertLLMModel(finalModel, newAPIKey: keyToSave, clearAPIKey: shouldClear)
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+            }
+        }
+        .padding()
+        .frame(width: 560, height: 590)
+        .task {
+            if let existing = editingModel {
+                name = existing.name
+                provider = existing.provider
+                modelId = existing.modelIdentifier
+                endpointURL = existing.endpointURL
+                isLocal = existing.isLocal
+                isEnabled = existing.isEnabled
+                priority = existing.priority
+                maxContextTokens = existing.maxContextTokens
+                inputCost = existing.inputCostPerMillionUSD
+                outputCost = existing.outputCostPerMillionUSD
+                capabilities = existing.capabilities
+                hasStoredKey = await appState.hasStoredAPIKey(for: existing)
+            } else {
+                applyDefaults(for: .ollama)
+            }
+        }
+    }
+
+    private func applyDefaults(for selectedProvider: LLMProviderType) {
+        switch selectedProvider {
+        case .ollama:
+            modelId = "qwen3:8b"
+            endpointURL = "http://localhost:11434"
+            isLocal = true
+            inputCost = 0; outputCost = 0
+            capabilities = [.triage, .extraction, .deepAnalysis, .cvGeneration, .coverLetter, .interviewPrep, .orchestrator]
+        case .antigravityCLI:
+            modelId = "default"
+            endpointURL = LocalCLIClient.resolveExecutablePath(for: .antigravityCLI, configuredPath: nil) ?? "\(NSHomeDirectory())/.gemini/bin/agy"
+            isLocal = false
+            inputCost = 0; outputCost = 0
+            capabilities = [.triage, .extraction, .deepAnalysis, .cvGeneration, .coverLetter, .interviewPrep, .orchestrator]
+        case .claudeCLI:
+            modelId = "sonnet"
+            endpointURL = LocalCLIClient.resolveExecutablePath(for: .claudeCLI, configuredPath: nil) ?? "/opt/homebrew/bin/claude"
+            isLocal = false
+            inputCost = 0; outputCost = 0
+            capabilities = [.deepAnalysis, .cvGeneration, .coverLetter, .interviewPrep, .orchestrator]
+        case .claude:
+            modelId = "claude-sonnet-4-5"
+            endpointURL = "https://api.anthropic.com/v1/messages"
+            isLocal = false
+            inputCost = 3.0; outputCost = 15.0
+            capabilities = [.deepAnalysis, .cvGeneration, .coverLetter, .interviewPrep, .orchestrator]
+        case .antigravityGemini:
+            modelId = "gemini-2.5-pro"
+            endpointURL = "https://generativelanguage.googleapis.com/v1beta"
+            isLocal = false
+            inputCost = 1.25; outputCost = 5.0
+            capabilities = [.deepAnalysis, .cvGeneration, .coverLetter, .interviewPrep, .orchestrator]
+        case .openAICompatible:
+            modelId = "gpt-4o-mini"
+            endpointURL = "https://api.openai.com/v1/chat/completions"
+            isLocal = false
+            inputCost = 0.15; outputCost = 0.60
+            capabilities = [.triage, .extraction, .deepAnalysis, .cvGeneration, .coverLetter, .interviewPrep]
         }
     }
 }

@@ -25,23 +25,32 @@ Si utilizas servidores **Model Context Protocol (MCP)** como `adzuna-mcp`, **Ind
 2. Pulsa **Descubrir Herramientas** (`tools/list`) y selecciona la herramienta de búsqueda de ofertas.
 3. Si el servidor HTTP requiere token, introdúcelo en el campo seguro (guardado en Keychain).
 
-## 2. Modelos de IA y Orquestación
+## 2. Modelos de IA, Roles Especializados y CLIs Locales
 
-### Opción Local Gratuita con Ollama (Recomendada para Apple Silicon 16 GB)
-| Uso en EmpleoRadar | Modelo recomendado | Tamaño aprox. | Ventaja principal |
+### Arquitectura Multi-Rol con Ollama (`qwen3:8b` + `bge-m3`, recomendado Apple Silicon 16 GB)
+Para evitar cargar varios LLMs gigantes en memoria a la vez, EmpleoRadar permite asignar 4 roles especializados (también mediante las variables de entorno `EXTRACTION_MODEL`, `WRITING_MODEL`, `INTERVIEW_MODEL`, `EMBEDDING_MODEL`):
+
+| Variable / Rol | Modelo Ollama por defecto | Tamaño aprox. | Función en EmpleoRadar |
 |---|---|---|---|
-| **Triaje rápido y Orquestador** | `qwen3:8b` | ~5 GB | Rápido, JSON fiable, deja memoria libre |
-| **Redacción de CV ATS y Cartas en español** | `gemma3:12b` | ~7–8 GB | Español natural y persuasivo |
-| **Análisis de vacantes técnicas** | `qwen2.5-coder:14b` | ~9 GB | Excelente leyendo stacks técnicos |
-| **Modo ultraligero 24/7** | `qwen3:4b` | ~2.5 GB | Mínimo impacto en RAM |
+| `EXTRACTION_MODEL` | `qwen3:8b` | ~5 GB | Parseo de CVs importados (`PDFKit`), triaje y extracción estructurada |
+| `WRITING_MODEL` | `qwen3:8b` | ~5 GB | Redacción de CV ATS y carta de presentación |
+| `INTERVIEW_MODEL` | `qwen3:8b` | ~5 GB | Preparación de entrevistas técnicas, STAR y negociación |
+| `EMBEDDING_MODEL` | `bge-m3` | ~1.2 GB | Similitud semántica multilingüe (ES/EN) perfil ↔ oferta vía `/api/embed` |
 
-1. Asegúrate de tener Ollama corriendo (`ollama serve`) y descarga los modelos que necesites:
+1. Descarga ambos modelos recomendados en Ollama (~6.2 GB totales en memoria unificada):
    ```bash
    ollama pull qwen3:8b
-   ollama pull gemma3:12b
+   ollama pull bge-m3
    ```
-2. En **Modelos IA**, pulsa **Detectar modelos Ollama** para registrar automáticamente tus modelos locales con coste `0 USD`.
+2. En **Modelos IA**, pulsa **Preset `qwen3:8b` + `bge-m3`** para registrar ambos modelos y asignar automáticamente los 4 roles con coste `0 USD`.
+3. También puedes añadir otros modelos locales especializados en Ollama (`gemma3:12b` para redacción en español, `qwen2.5-coder:14b` para perfiles muy técnicos, o `qwen3:4b` en modo ultraligero) y pulsar **Detectar Ollama Local**.
+4. Usa el botón **Probar** en cada modelo (o **Probar Todos**) para comprobar al instante la conectividad, dimensionalidad de embeddings, sesión de CLI o API key y la latencia en milisegundos.
 
-### Modelos en la Nube (Claude, Antigravity / Gemini, OpenAI-compatible)
-- Puedes añadir tantos modelos como quieras indicando su identificador de modelo, endpoint, capacidades (`triage`, `deepAnalysis`, `cvGeneration`, `coverLetter`, `orchestrator`), precio por 1M tokens y clave API (almacenada en Keychain).
-- Configura el **Presupuesto diario y mensual** en tokens y USD: cuando se alcance el límite de modelos no locales, el orquestador conmutará automáticamente al mejor modelo local disponible.
+### Usar Antigravity CLI (`agy`) y Claude CLI (`claude`) SIN API Key
+- **No existe una "API Key de Antigravity"**: Antigravity autentica con tu sesión local de Google en la aplicación y en el CLI `agy`.
+- Si tienes **Antigravity CLI** (`~/.gemini/bin/agy`) o **Claude CLI** (`/opt/homebrew/bin/claude`) autenticados en tu Mac, ve a **Modelos IA -> Detectar CLIs (`agy` / `claude`)**: EmpleoRadar los ejecutará en modo no interactivo (`agy -p` / `claude -p`) reutilizando tu sesión local sin pedir API key.
+- Puedes comprobar los modelos disponibles en `agy` ejecutando `agy models` en Terminal, o asignarlos directamente a roles como **Redacción (`WRITING_MODEL`)** o **Entrevista (`INTERVIEW_MODEL`)** manteniendo **Extracción (`EXTRACTION_MODEL`)** y **Embeddings (`EMBEDDING_MODEL`)** en Ollama local.
+
+### APIs en la Nube con API Key (Opcional)
+- **Gemini API**: si prefieres usar la API HTTP directa de Google sin el CLI `agy`, genera una Gemini API Key gratuita o de pago en [Google AI Studio](https://aistudio.google.com/apikey) y guárdala en Keychain al añadir el modelo **Gemini API (AI Studio)**.
+- **Claude API** (`/v1/messages`) y **OpenAI-compatible** (`/v1/chat/completions`, `/v1/embeddings`): introduce tu clave API (guardada en Keychain), tarifas por 1M tokens y límites diarios/mensuales en **Presupuesto Nube**. Si se supera el límite, el orquestador hace fallback automático a Ollama local.

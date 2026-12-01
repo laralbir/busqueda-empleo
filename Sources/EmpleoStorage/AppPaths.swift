@@ -22,6 +22,10 @@ public enum AppPaths {
         applicationSupportDirectory.appendingPathComponent("daemon.log")
     }
 
+    public static var activityLogURL: URL {
+        applicationSupportDirectory.appendingPathComponent("activity.log")
+    }
+
     public static var exportsDirectory: URL {
         applicationSupportDirectory.appendingPathComponent("exports", isDirectory: true)
     }

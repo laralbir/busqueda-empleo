@@ -1,6 +1,6 @@
 # EmpleoRadar
 
-Aplicación nativa de **macOS** (GUI SwiftUI + Daemon configurable en segundo plano) para automatizar la búsqueda de empleo en **España**, filtrar y **rechazar** ofertas según tus criterios, analizar viabilidad con múltiples modelos de IA (locales con **Ollama** o en la nube como **Claude** y **Antigravity/Gemini**) optimizando el consumo de tokens, y generar **CVs ATS-friendly (PDF/Markdown/HTML)** y **cartas de presentación** a medida.
+Aplicación nativa de **macOS** (GUI SwiftUI + Daemon configurable en segundo plano) para automatizar la búsqueda de empleo en **España**, filtrar y **rechazar** ofertas según tus criterios, calcular matching semántico con embeddings locales (**Ollama `qwen3:8b` + `bge-m3`**) o usar **CLIs locales (`agy`, `claude`)** y APIs en la nube, generar **CVs ATS-friendly (PDF/Markdown/HTML)**, cartas y guías de entrevista a medida, y auditar cada paso en un **Registro unificado de acciones y errores**.
 
 ---
 
@@ -27,7 +27,7 @@ git clone https://github.com/laralbir/busqueda-empleo.git
 cd busqueda-empleo
 ./scripts/setup-git-hooks.sh
 swift test
-./scripts/package-app.sh 0.2.0
+./scripts/package-app.sh 0.3.0
 ```
 
 ## Licencia

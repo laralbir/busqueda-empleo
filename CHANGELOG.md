@@ -2,6 +2,20 @@
 
 Todos los cambios notables de **EmpleoRadar** se documentan en este archivo siguiendo [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [Conventional Commits v1.0.0](https://www.conventionalcommits.org/en/v1.0.0/).
 
+## [0.3.0] - 2026-12-01
+
+### Added
+- **Orquestación Multi-Rol IA y Variables de Entorno**: Soporte explícito para `EXTRACTION_MODEL`, `WRITING_MODEL`, `INTERVIEW_MODEL` y `EMBEDDING_MODEL` en `OrchestratorConfig`, con botón **Preset `qwen3:8b` + `bge-m3`** en `AIModelsView` optimizado para Apple Silicon 16 GB.
+- **Embeddings Semánticos Reales y Similitud Coseno**: Nuevo `EmbeddingService` sobre Ollama `POST /api/embed` (con fallback `/api/embeddings`) y OpenAI `/v1/embeddings`, calculando `semanticScore` (`0–100%`) en `DaemonEngine` y GUI sin gastar tokens en ofertas rechazadas.
+- **Proveedores CLI Locales sin API Key**: Nuevo `LocalCLIClient` con soporte para **Antigravity CLI (`agy`)** y **Claude CLI (`claude`)** ejecutados en modo no interactivo usando tu sesión local autenticada (`requiresAPIKey = false`), con autodescubrimiento (`Detectar CLIs`).
+- **Edición Completa y Testeador de Modelos IA (`ModelHealthTester`)**: Hoja de edición de modelos existentes (alias, proveedor, endpoint/binario, capacidades, prioridad, costes y clave API en Keychain) y botón **Probar** / **Probar Todos** con latencia en ms y diagnóstico de embeddings/generación.
+- **Preparador de Entrevistas (`InterviewPrepGenerator`)**: Generación de guía estructurada en español (preguntas técnicas, STAR, preguntas a la empresa, brechas y negociación salarial) desde `OffersView` y nueva pestaña **Entrevista** en `MaterialsView`.
+- **Registro Unificado de Acciones y Errores (`ActivityLogView`)**: Tabla `activity_logs` en SQLite + `activity.log` compartida entre GUI y Daemon, con filtros por nivel (`Info`, `Aviso`, `Error`), categoría, búsqueda, limpieza y exportación `.log`.
+
+### Fixed
+- **Resolución y visualización clara de la Ciudad / Ubicación del puesto**: Nuevo `JobOffer.displayLocation` y `ParsingHelpers.resolveLocation(...)` que limpian placeholders como `"Remote job"`, soportan `jobLocation` en array JSON-LD, extraen ciudades/países europeos y muestran **`Ciudad / Ubicación:`** (+ distancia en km) de forma destacada en `OffersView`.
+- **Filtrado exacto y detección multilingüe en portales**: Corregido falso positivo de `"Meuse"` al buscar palabra `"eu"` en `RemotiveConnector.isRelevantToSpain` y añadida detección de idiomas en alemán/francés/italiano/portugués (`Deutsch`, `Englisch`, `French`).
+
 ## [0.2.0] - 2026-12-01
 
 ### Added

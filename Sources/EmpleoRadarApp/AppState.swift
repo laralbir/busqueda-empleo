@@ -22,7 +22,11 @@ public final class AppState {
     public var daemonStatus: DaemonStatusSnapshot = DaemonStatusSnapshot()
     public var daemonLogs: [DaemonLogEntry] = []
     public var materials: [GeneratedApplicationMaterial] = []
+    public var interviewPreps: [InterviewPrepGuide] = []
     public var applicationDrafts: [ApplicationDraft] = []
+    public var activityLogs: [ActivityLogEntry] = []
+    public var modelTestResults: [UUID: ModelTestResult] = [:]
+    public var testingModelIds: Set<UUID> = []
     public var tokenSummary: TokenUsageSummary = TokenUsageSummary()
     public var tokenRecords: [TokenUsageRecord] = []
     public var updateCheck: UpdateCheckResult?
@@ -66,7 +70,9 @@ public final class AppState {
             orchestratorConfig = try await repo.loadOrchestratorConfig()
             daemonConfig = try await repo.loadDaemonConfig()
             materials = try await repo.listGeneratedMaterials()
+            interviewPreps = try await repo.listInterviewPreps()
             applicationDrafts = try await repo.listApplicationDrafts()
+            activityLogs = try await repo.listActivityLogs(limit: 500)
             tokenSummary = try await repo.tokenUsageSummary()
             tokenRecords = try await repo.listTokenUsage(limit: 50)
             daemonStatus = await daemonController.fetchStatus()
@@ -129,9 +135,11 @@ public final class AppState {
                 try await repo.markRejected(offerId: offer.id, reasons: ["Empresa baneada: \(companyName)"])
             }
             statusBanner = "Empresa '\(companyName)' baneada."
+            await logActivity(level: .info, category: .offers, action: "Banear empresa", message: "Empresa '\(companyName)' baneada (\(reason)).")
             await reloadAll()
         } catch {
             errorBanner = error.localizedDescription
+            await logActivity(level: .error, category: .offers, action: "Error baneando empresa", message: error.localizedDescription)
         }
     }
 
@@ -201,11 +209,22 @@ public final class AppState {
 
         do {
             try await repo.upsertOffers(evaluatedOffers)
+            for err in report.errors {
+                await logActivity(
+                    level: .warning,
+                    category: .portals,
+                    action: "Aviso portal \(err.portal.displayName)",
+                    message: err.message
+                )
+            }
             let warnSuffix = report.errors.isEmpty ? "" : " (\(report.errors.count) portales con aviso)"
-            statusBanner = "Búsqueda completada: \(accepted) compatibles, \(rejected) rechazadas automáticamente\(warnSuffix)."
+            let summaryMsg = "Búsqueda completada: \(accepted) compatibles, \(rejected) rechazadas automáticamente\(warnSuffix)."
+            statusBanner = summaryMsg
+            await logActivity(level: .info, category: .portals, action: "Buscar portales", message: summaryMsg)
             await reloadAll()
         } catch {
             errorBanner = error.localizedDescription
+            await logActivity(level: .error, category: .portals, action: "Error buscando portales", message: error.localizedDescription)
         }
     }
 
@@ -254,10 +273,59 @@ public final class AppState {
                 summary: result.summary,
                 matchScore: offer.matchScore
             )
-            statusBanner = "Análisis IA completado (\(result.modelUsed)): viabilidad \(Int(result.viabilityScore))%."
+            let okMsg = "Análisis IA completado (\(result.modelUsed)): \(offer.title) -> \(Int(result.viabilityScore))%."
+            statusBanner = okMsg
+            await logActivity(level: .info, category: .ai, action: "Analizar oferta con IA", message: okMsg)
             await reloadAll()
         } catch {
             errorBanner = error.localizedDescription
+            await logActivity(level: .error, category: .ai, action: "Error análisis IA", message: "\(offer.title): \(error.localizedDescription)")
+        }
+    }
+
+    public func computeSemanticScore(for offer: JobOffer) async {
+        guard let repo = repository else { return }
+        guard offer.status != .rejected else {
+            errorBanner = "Esta oferta está rechazada; restáurala primero."
+            return
+        }
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            let orchestrator = AIOrchestrator(repository: repo, secretStore: secretStore)
+            let service = EmbeddingService(orchestrator: orchestrator)
+            let score = try await service.computeSemanticMatch(profile: profile, offer: offer)
+            try await repo.updateOfferSemanticScore(offerId: offer.id, semanticScore: score)
+            let msg = "Similitud semántica calculada para '\(offer.title)': \(Int(score))%."
+            statusBanner = msg
+            await logActivity(level: .info, category: .ai, action: "Matching semántico", message: msg)
+            await reloadAll()
+        } catch {
+            errorBanner = error.localizedDescription
+            await logActivity(level: .error, category: .ai, action: "Error matching semántico", message: "\(offer.title): \(error.localizedDescription)")
+        }
+    }
+
+    public func generateInterviewPrep(for offer: JobOffer, gaps: [String] = []) async {
+        guard let repo = repository else { return }
+        guard offer.status != .rejected else {
+            errorBanner = "Esta oferta está rechazada; restáurala antes de preparar la entrevista."
+            return
+        }
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            let orchestrator = AIOrchestrator(repository: repo, secretStore: secretStore)
+            let generator = InterviewPrepGenerator(orchestrator: orchestrator)
+            let guide = try await generator.generate(offer: offer, profile: profile, gaps: gaps)
+            try await repo.saveInterviewPrep(guide)
+            let msg = "Guía de entrevista generada para '\(offer.title)' con \(guide.modelUsed)."
+            statusBanner = msg
+            await logActivity(level: .info, category: .materials, action: "Preparar entrevista", message: msg)
+            await reloadAll()
+        } catch {
+            errorBanner = error.localizedDescription
+            await logActivity(level: .error, category: .materials, action: "Error preparando entrevista", message: "\(offer.title): \(error.localizedDescription)")
         }
     }
 
@@ -290,10 +358,13 @@ public final class AppState {
                 autoApplyPolicy: daemonConfig.autoApplyPolicy
             )
             try await repo.saveGeneratedMaterial(material)
-            statusBanner = "CV ATS y carta generados con \(material.modelUsed)."
+            let msg = "CV ATS y carta generados para '\(offer.title)' con \(material.modelUsed)."
+            statusBanner = msg
+            await logActivity(level: .info, category: .materials, action: "Generar CV y carta", message: msg)
             await reloadAll()
         } catch {
             errorBanner = error.localizedDescription
+            await logActivity(level: .error, category: .materials, action: "Error generando CV y carta", message: "\(offer.title): \(error.localizedDescription)")
         }
     }
 
@@ -403,9 +474,12 @@ public final class AppState {
             let imported = try await ProfileCVImporter.importProfile(from: url, orchestrator: orchestrator)
             self.profile = imported
             try await repo.saveCandidateProfile(imported)
-            statusBanner = "Perfil importado desde '\(url.lastPathComponent)'."
+            let msg = "Perfil importado desde '\(url.lastPathComponent)'."
+            statusBanner = msg
+            await logActivity(level: .info, category: .profile, action: "Importar CV", message: msg)
         } catch {
             errorBanner = "Error importando CV: \(error.localizedDescription)"
+            await logActivity(level: .error, category: .profile, action: "Error importando CV", message: error.localizedDescription)
         }
     }
 
@@ -416,7 +490,11 @@ public final class AppState {
             try await repo.savePortalSettings(portalSettings)
             try await repo.saveMCPPortalServers(mcpPortalServers)
             statusBanner = "Criterios, reglas de rechazo, portales y servidores MCP guardados."
-        } catch { errorBanner = error.localizedDescription }
+            await logActivity(level: .info, category: .portals, action: "Guardar criterios y portales", message: statusBanner ?? "")
+        } catch {
+            errorBanner = error.localizedDescription
+            await logActivity(level: .error, category: .portals, action: "Error guardando portales", message: error.localizedDescription)
+        }
     }
 
     public func discoverMCPTools(for server: MCPPortalServerConfig, token: String?) async -> [MCPToolDescriptor] {
@@ -424,9 +502,11 @@ public final class AppState {
             let client = MCPClient()
             let tools = try await client.listTools(server: server, bearerToken: token)
             statusBanner = "MCP '\(server.name)' devolvió \(tools.count) herramienta(s)."
+            await logActivity(level: .info, category: .portals, action: "Descubrir herramientas MCP", message: statusBanner ?? "")
             return tools
         } catch {
             errorBanner = "Error consultando MCP '\(server.name)': \(error.localizedDescription)"
+            await logActivity(level: .error, category: .portals, action: "Error MCP \(server.name)", message: error.localizedDescription)
             return []
         }
     }
@@ -437,7 +517,69 @@ public final class AppState {
             try await repo.saveLLMModels(llmModels)
             try await repo.saveOrchestratorConfig(orchestratorConfig)
             statusBanner = "Modelos IA y orquestador guardados."
-        } catch { errorBanner = error.localizedDescription }
+        } catch {
+            errorBanner = error.localizedDescription
+            await logActivity(level: .error, category: .ai, action: "Error guardando modelos IA", message: error.localizedDescription)
+        }
+    }
+
+    public func upsertLLMModel(_ model: LLMModelConfig, newAPIKey: String?, clearAPIKey: Bool = false) async {
+        var normalized = model
+        if normalized.provider.requiresAPIKey {
+            normalized.apiKeySecretRef = normalized.apiKeySecretRef ?? "llm.key.\(normalized.id.uuidString)"
+        } else {
+            normalized.apiKeySecretRef = nil
+        }
+
+        let isEdit: Bool
+        if let idx = llmModels.firstIndex(where: { $0.id == normalized.id }) {
+            llmModels[idx] = normalized
+            isEdit = true
+        } else {
+            llmModels.append(normalized)
+            isEdit = false
+        }
+
+        if let keyRef = normalized.apiKeySecretRef {
+            if clearAPIKey {
+                try? await secretStore.deleteSecret(forKey: keyRef)
+            } else if let key = newAPIKey?.trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty {
+                do {
+                    try await secretStore.setSecret(key, forKey: keyRef)
+                } catch {
+                    errorBanner = "Error guardando API Key en Keychain: \(error.localizedDescription)"
+                    await logActivity(level: .error, category: .ai, action: "Error guardando API Key", message: error.localizedDescription)
+                }
+            }
+        }
+
+        await saveAIModelsAndOrchestrator()
+        let actionTitle = isEdit ? "Editar modelo IA" : "Añadir modelo IA"
+        let msg = "\(isEdit ? "Actualizado" : "Añadido") '\(normalized.name)' (\(normalized.provider.displayName) · \(normalized.modelIdentifier))."
+        statusBanner = msg
+        await logActivity(level: .info, category: .ai, action: actionTitle, message: msg)
+    }
+
+    public func deleteLLMModel(_ model: LLMModelConfig) async {
+        llmModels.removeAll { $0.id == model.id }
+        modelTestResults.removeValue(forKey: model.id)
+        if orchestratorConfig.orchestratorModelId == model.id { orchestratorConfig.orchestratorModelId = nil }
+        if orchestratorConfig.extractionModelId == model.id { orchestratorConfig.extractionModelId = nil }
+        if orchestratorConfig.writingModelId == model.id { orchestratorConfig.writingModelId = nil }
+        if orchestratorConfig.interviewModelId == model.id { orchestratorConfig.interviewModelId = nil }
+        if orchestratorConfig.embeddingModelId == model.id { orchestratorConfig.embeddingModelId = nil }
+
+        if let keyRef = model.apiKeySecretRef, !keyRef.isEmpty {
+            try? await secretStore.deleteSecret(forKey: keyRef)
+        }
+        await saveAIModelsAndOrchestrator()
+        await logActivity(level: .info, category: .ai, action: "Eliminar modelo IA", message: "Modelo '\(model.name)' eliminado.")
+    }
+
+    public func hasStoredAPIKey(for model: LLMModelConfig) async -> Bool {
+        guard let ref = model.apiKeySecretRef, !ref.isEmpty else { return false }
+        let value = try? await secretStore.getSecret(forKey: ref)
+        return value != nil && !(value?.isEmpty ?? true)
     }
 
     public func discoverOllamaModels(endpoint: String = "http://localhost:11434") async {
@@ -448,6 +590,10 @@ public final class AppState {
             let names = try await client.discoverModels(baseURL: endpoint)
             var added = 0
             for name in names {
+                let isEmbed = OllamaClient.isEmbeddingModelName(name)
+                let caps: Set<AITaskType> = isEmbed
+                    ? [.embedding]
+                    : [.triage, .extraction, .deepAnalysis, .cvGeneration, .coverLetter, .interviewPrep, .orchestrator]
                 if !llmModels.contains(where: { $0.provider == .ollama && $0.modelIdentifier == name }) {
                     llmModels.append(LLMModelConfig(
                         name: "Ollama \(name)",
@@ -455,16 +601,151 @@ public final class AppState {
                         modelIdentifier: name,
                         endpointURL: endpoint,
                         isLocal: true,
-                        priority: 80,
-                        capabilities: [.triage, .deepAnalysis, .cvGeneration, .coverLetter, .orchestrator]
+                        priority: isEmbed ? 5 : 80,
+                        capabilities: caps
                     ))
                     added += 1
                 }
             }
             await saveAIModelsAndOrchestrator()
-            statusBanner = "Ollama detectó \(names.count) modelo(s) locales (\(added) nuevo(s))."
+            let msg = "Ollama detectó \(names.count) modelo(s) locales (\(added) nuevo(s))."
+            statusBanner = msg
+            await logActivity(level: .info, category: .ai, action: "Detectar Ollama", message: msg)
         } catch {
             errorBanner = "No se pudo conectar con Ollama en \(endpoint): \(error.localizedDescription)"
+            await logActivity(level: .error, category: .ai, action: "Error detectando Ollama", message: error.localizedDescription)
+        }
+    }
+
+    public func applyOllamaMultiRolePreset(endpoint: String = "http://localhost:11434") async {
+        let preset = OllamaPresetBuilder.applyPreset(
+            existingModels: llmModels,
+            existingConfig: orchestratorConfig,
+            endpoint: endpoint
+        )
+        llmModels = preset.models
+        orchestratorConfig = preset.orchestratorConfig
+        await saveAIModelsAndOrchestrator()
+        let msg = "Preset Ollama aplicado: extracción/redacción/entrevista=\(preset.roleSummary[.extraction] ?? "qwen3:8b"), embeddings=\(preset.roleSummary[.embedding] ?? "bge-m3")."
+        statusBanner = msg
+        await logActivity(level: .info, category: .ai, action: "Aplicar preset Ollama", message: msg)
+    }
+
+    public func detectLocalCLIProviders() async {
+        isBusy = true
+        defer { isBusy = false }
+        let detected = LocalCLIClient.detectInstalledCLIs()
+        guard !detected.isEmpty else {
+            let msg = "No se detectaron los binarios 'agy' ni 'claude' en las rutas estándar."
+            errorBanner = msg
+            await logActivity(level: .warning, category: .ai, action: "Detectar CLIs locales", message: msg)
+            return
+        }
+
+        var addedCount = 0
+        for item in detected {
+            switch item.provider {
+            case .antigravityCLI:
+                let discovered = (try? await LocalCLIClient.discoverAntigravityModels(binaryPath: item.binaryPath)) ?? []
+                let preferred = discovered.isEmpty
+                    ? [CLIDiscoveredModel(modelId: "default", displayName: "Antigravity (Por defecto)")]
+                    : [CLIDiscoveredModel(modelId: "default", displayName: "Antigravity (Por defecto)")] + Array(discovered.prefix(4))
+                for m in preferred {
+                    if !llmModels.contains(where: { $0.provider == .antigravityCLI && $0.modelIdentifier == m.modelId }) {
+                        llmModels.append(LLMModelConfig(
+                            name: m.modelId == "default" ? "Antigravity CLI (default)" : "Antigravity CLI · \(m.displayName)",
+                            provider: .antigravityCLI,
+                            modelIdentifier: m.modelId,
+                            endpointURL: item.binaryPath,
+                            isLocal: false,
+                            priority: 40,
+                            capabilities: [.triage, .extraction, .deepAnalysis, .cvGeneration, .coverLetter, .interviewPrep, .orchestrator]
+                        ))
+                        addedCount += 1
+                    }
+                }
+            case .claudeCLI:
+                let candidates = [("sonnet", "Claude CLI · Sonnet"), ("opus", "Claude CLI · Opus")]
+                for (id, label) in candidates {
+                    if !llmModels.contains(where: { $0.provider == .claudeCLI && $0.modelIdentifier == id }) {
+                        llmModels.append(LLMModelConfig(
+                            name: label,
+                            provider: .claudeCLI,
+                            modelIdentifier: id,
+                            endpointURL: item.binaryPath,
+                            isLocal: false,
+                            priority: 45,
+                            capabilities: [.deepAnalysis, .cvGeneration, .coverLetter, .interviewPrep, .orchestrator]
+                        ))
+                        addedCount += 1
+                    }
+                }
+            default:
+                break
+            }
+        }
+
+        await saveAIModelsAndOrchestrator()
+        let tools = detected.map { "\($0.provider.displayName) (\($0.binaryPath))" }.joined(separator: ", ")
+        let msg = "CLIs detectados: \(tools). Se añadieron \(addedCount) entrada(s) sin API key."
+        statusBanner = msg
+        await logActivity(level: .info, category: .ai, action: "Detectar CLIs locales", message: msg)
+    }
+
+    public func testLLMModel(_ model: LLMModelConfig) async {
+        testingModelIds.insert(model.id)
+        defer { testingModelIds.remove(model.id) }
+
+        let tester = ModelHealthTester(secretStore: secretStore)
+        let result = await tester.test(model: model)
+        modelTestResults[model.id] = result
+
+        if result.isSuccess {
+            statusBanner = "Test OK '\(model.name)' en \(result.latencyMs) ms: \(result.summary)"
+            await logActivity(level: .info, category: .ai, action: "Test modelo IA", message: "[\(model.name)] \(result.summary) (\(result.latencyMs) ms)")
+        } else {
+            let errDetail = result.errorMessage ?? result.summary
+            errorBanner = "Test fallido '\(model.name)': \(errDetail)"
+            await logActivity(level: .error, category: .ai, action: "Fallo test modelo IA", message: "[\(model.name)] \(errDetail) (\(result.latencyMs) ms)")
+        }
+    }
+
+    public func testAllLLMModels() async {
+        guard !llmModels.isEmpty else { return }
+        isBusy = true
+        defer { isBusy = false }
+
+        let modelsSnapshot = llmModels
+        for m in modelsSnapshot {
+            testingModelIds.insert(m.id)
+        }
+        defer {
+            for m in modelsSnapshot {
+                testingModelIds.remove(m.id)
+            }
+        }
+
+        var passed = 0
+        var failed = 0
+        let tester = ModelHealthTester(secretStore: secretStore)
+        for model in modelsSnapshot {
+            let res = await tester.test(model: model)
+            modelTestResults[model.id] = res
+            testingModelIds.remove(model.id)
+            if res.isSuccess {
+                passed += 1
+                await logActivity(level: .info, category: .ai, action: "Test lote modelos", message: "OK '\(model.name)' (\(res.latencyMs) ms): \(res.summary)")
+            } else {
+                failed += 1
+                await logActivity(level: .error, category: .ai, action: "Fallo lote modelos", message: "ERROR '\(model.name)' (\(res.latencyMs) ms): \(res.errorMessage ?? res.summary)")
+            }
+        }
+
+        let summaryMsg = "Testeador completado: \(passed) OK, \(failed) con error."
+        if failed == 0 {
+            statusBanner = summaryMsg
+        } else {
+            errorBanner = summaryMsg
         }
     }
 
@@ -553,8 +834,12 @@ public final class AppState {
         defer { isBusy = false }
         do {
             updateCheck = try await updater.checkForUpdate()
+            if let check = updateCheck {
+                await logActivity(level: .info, category: .system, action: "Comprobar actualizaciones", message: "Versión actual \(AppVersion.current), última \(check.latestVersion) (disponible: \(check.hasUpdate)).")
+            }
         } catch {
             errorBanner = "Error comprobando actualizaciones: \(error.localizedDescription)"
+            await logActivity(level: .error, category: .system, action: "Error comprobando actualizaciones", message: error.localizedDescription)
         }
     }
 
@@ -567,9 +852,81 @@ public final class AppState {
             let zipURL = try await updater.downloadAndVerify(release: release, into: downloadDir)
             try updater.installDownloadedZip(zipURL)
             statusBanner = "Actualización verificada (SHA-256) e instalándose..."
+            await logActivity(level: .info, category: .system, action: "Instalar actualización", message: "Instalando \(release.tagName).")
             NSApp.terminate(nil)
         } catch {
             errorBanner = error.localizedDescription
+            await logActivity(level: .error, category: .system, action: "Error instalando actualización", message: error.localizedDescription)
+        }
+    }
+
+    // MARK: - Unified Activity & Error Logs
+
+    public func logActivity(
+        level: ActivityLogLevel = .info,
+        category: ActivityLogCategory,
+        action: String,
+        message: String
+    ) async {
+        let entry = ActivityLogEntry(
+            level: level,
+            category: category,
+            action: action,
+            message: message,
+            source: "GUI"
+        )
+        activityLogs.insert(entry, at: 0)
+        if activityLogs.count > 500 {
+            activityLogs.removeLast(activityLogs.count - 500)
+        }
+        appendActivityLogFile(entry)
+        if let repo = repository {
+            try? await repo.appendActivityLog(entry)
+        }
+    }
+
+    public func clearActivityLogs() async {
+        guard let repo = repository else { return }
+        do {
+            try await repo.clearActivityLogs()
+            try? FileManager.default.removeItem(at: AppPaths.activityLogURL)
+            activityLogs = []
+            statusBanner = "Registro de acciones y errores vaciado."
+        } catch {
+            errorBanner = error.localizedDescription
+        }
+    }
+
+    public func exportActivityLogs() {
+        do {
+            try AppPaths.ensureDirectoriesExist()
+            let formatter = ISO8601DateFormatter()
+            let lines = activityLogs.map { entry in
+                "[\(formatter.string(from: entry.timestamp))] [\(entry.level.rawValue.uppercased())] [\(entry.source)/\(entry.category.displayName)] \(entry.action): \(entry.message)"
+            }.joined(separator: "\n")
+            let fileURL = AppPaths.exportsDirectory.appendingPathComponent("EmpleoRadar-Registro.log")
+            try lines.write(to: fileURL, atomically: true, encoding: .utf8)
+            NSWorkspace.shared.activateFileViewerSelecting([fileURL])
+            statusBanner = "Registro exportado a \(fileURL.lastPathComponent)."
+        } catch {
+            errorBanner = error.localizedDescription
+        }
+    }
+
+    private func appendActivityLogFile(_ entry: ActivityLogEntry) {
+        let formatter = ISO8601DateFormatter()
+        let line = "[\(formatter.string(from: entry.timestamp))] [\(entry.level.rawValue.uppercased())] [\(entry.source)/\(entry.category.displayName)] \(entry.action): \(entry.message)\n"
+        guard let data = line.data(using: .utf8) else { return }
+        let url = AppPaths.activityLogURL
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if FileManager.default.fileExists(atPath: url.path) {
+            if let handle = try? FileHandle(forWritingTo: url) {
+                _ = try? handle.seekToEnd()
+                try? handle.write(contentsOf: data)
+                try? handle.close()
+            }
+        } else {
+            try? data.write(to: url)
         }
     }
 }

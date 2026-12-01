@@ -63,31 +63,49 @@ public enum ParsingHelpers {
 
     public static func extractLanguages(from text: String) -> [LanguageRequirement] {
         let norm = SpainGeoDatabase.normalize(text)
-        let candidates = ["ingles", "english", "espanol", "castellano", "aleman", "frances", "catalan", "euskera", "gallego", "portugues", "italiano"]
+        let candidates: [(needle: String, displayName: String)] = [
+            ("ingles", "Inglés"),
+            ("english", "Inglés"),
+            ("englisch", "Inglés"),
+            ("espanol", "Español"),
+            ("castellano", "Español"),
+            ("spanish", "Español"),
+            ("spanisch", "Español"),
+            ("aleman", "Alemán"),
+            ("deutsch", "Alemán"),
+            ("german", "Alemán"),
+            ("frances", "Francés"),
+            ("francais", "Francés"),
+            ("french", "Francés"),
+            ("franzosisch", "Francés"),
+            ("catalan", "Catalán"),
+            ("euskera", "Euskera"),
+            ("gallego", "Gallego"),
+            ("portugues", "Portugués"),
+            ("portuguese", "Portugués"),
+            ("italiano", "Italiano"),
+            ("italian", "Italiano"),
+            ("italienisch", "Italiano")
+        ]
         var found: [LanguageRequirement] = []
 
-        for lang in candidates {
-            guard norm.contains(lang) else { continue }
-            let displayName: String
-            switch lang {
-            case "ingles", "english": displayName = "Inglés"
-            case "espanol", "castellano": displayName = "Español"
-            case "aleman": displayName = "Alemán"
-            case "frances": displayName = "Francés"
-            case "catalan": displayName = "Catalán"
-            case "euskera": displayName = "Euskera"
-            case "gallego": displayName = "Gallego"
-            case "portugues": displayName = "Portugués"
-            case "italiano": displayName = "Italiano"
-            default: displayName = lang.capitalized
-            }
-
-            let level = extractNearestCEFRLevel(in: norm, around: lang) ?? .b2
-            if !found.contains(where: { $0.language == displayName }) {
-                found.append(LanguageRequirement(language: displayName, minimumLevel: level))
+        for entry in candidates {
+            guard containsWholeWord(norm, word: entry.needle) else { continue }
+            let level = extractNearestCEFRLevel(in: norm, around: entry.needle) ?? .b2
+            if !found.contains(where: { $0.language == entry.displayName }) {
+                found.append(LanguageRequirement(language: entry.displayName, minimumLevel: level))
             }
         }
         return found
+    }
+
+    private static func containsWholeWord(_ text: String, word: String) -> Bool {
+        let escaped = NSRegularExpression.escapedPattern(for: word)
+        guard let regex = try? NSRegularExpression(pattern: "\\b\(escaped)\\b", options: [.caseInsensitive]) else {
+            return text.contains(word)
+        }
+        let range = NSRange(text.startIndex..., in: text)
+        return regex.firstMatch(in: text, range: range) != nil
     }
 
     private static func extractNearestCEFRLevel(in text: String, around keyword: String) -> LanguageLevel? {
@@ -100,8 +118,8 @@ public enum ParsingHelpers {
                 return level
             }
         }
-        if window.contains("NATIVO") || window.contains("BILING") { return .c2 }
-        if window.contains("ALTO") || window.contains("FLUENT") { return .c1 }
+        if window.contains("NATIVO") || window.contains("BILING") || window.contains("MUTTERSPRACH") { return .c2 }
+        if window.contains("ALTO") || window.contains("FLUENT") || window.contains("FLIESSEND") || window.contains("SEHR GUT") { return .c1 }
         if window.contains("MEDIO") || window.contains("INTERMEDIO") { return .b2 }
         return nil
     }
@@ -167,14 +185,39 @@ public enum ParsingHelpers {
         }
 
         let orgName = ((dict["hiringOrganization"] as? [String: Any])?["name"] as? String) ?? "Empresa"
-        var location = "España"
-        if let jobLoc = dict["jobLocation"] as? [String: Any],
-           let addr = jobLoc["address"] as? [String: Any] {
-            let locality = addr["addressLocality"] as? String
-            let region = addr["addressRegion"] as? String
-            location = [locality, region].compactMap { $0 }.joined(separator: ", ")
-            if location.isEmpty { location = "España" }
+        var rawLocation = ""
+        let locationNodes: [[String: Any]]
+        if let jobLocDict = dict["jobLocation"] as? [String: Any] {
+            locationNodes = [jobLocDict]
+        } else if let jobLocArray = dict["jobLocation"] as? [[String: Any]] {
+            locationNodes = jobLocArray
+        } else {
+            locationNodes = []
         }
+
+        for node in locationNodes {
+            if let addrStr = node["address"] as? String, !addrStr.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                rawLocation = addrStr
+                break
+            } else if let addr = node["address"] as? [String: Any] {
+                let locality = (addr["addressLocality"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+                let region = (addr["addressRegion"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+                let country = (addr["addressCountry"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+                let joined = [locality, region, country]
+                    .compactMap { $0 }
+                    .filter { !$0.isEmpty }
+                    .joined(separator: ", ")
+                if !joined.isEmpty {
+                    rawLocation = joined
+                    break
+                }
+            }
+        }
+
+        let telecommute = (dict["jobLocationType"] as? String)?.uppercased().contains("TELECOMMUTE") == true
+        let inferredMode = telecommute ? .remote : inferWorkMode(from: "\(title) \(desc)")
+        let location = resolveLocation(rawLocation: rawLocation, title: title, description: desc, workMode: inferredMode)
+        let coord = SpainGeoDatabase.coordinates(for: location)
 
         var salaryMin: Int?
         var salaryMax: Int?
@@ -192,8 +235,6 @@ public enum ParsingHelpers {
             }
         }
 
-        let telecommute = (dict["jobLocationType"] as? String)?.uppercased().contains("TELECOMMUTE") == true
-        let inferredMode = telecommute ? .remote : inferWorkMode(from: "\(title) \(desc)")
         let benefits = extractBenefits(from: desc)
         let directEmail = extractEmail(from: desc)
 
@@ -204,6 +245,8 @@ public enum ParsingHelpers {
             title: title,
             company: orgName,
             location: location,
+            latitude: coord?.latitude,
+            longitude: coord?.longitude,
             workMode: inferredMode,
             salaryMinEUR: salaryMin,
             salaryMaxEUR: salaryMax,
@@ -293,13 +336,18 @@ public enum ParsingHelpers {
                 if !cleanComp.isEmpty { company = cleanComp }
             }
 
+            let resolvedLoc = resolveLocation(rawLocation: nil, title: rawTitle, description: contextText, workMode: workMode)
+            let coord = SpainGeoDatabase.coordinates(for: resolvedLoc)
+
             offers.append(JobOffer(
                 portal: portal,
                 externalId: resolvedURL.lastPathComponent.isEmpty ? absStr : resolvedURL.lastPathComponent,
                 url: resolvedURL,
                 title: rawTitle,
                 company: company,
-                location: inferSpanishCity(from: contextText) ?? "España",
+                location: resolvedLoc,
+                latitude: coord?.latitude,
+                longitude: coord?.longitude,
                 workMode: workMode,
                 salaryMinEUR: salary.min,
                 salaryMaxEUR: salary.max,
@@ -311,6 +359,104 @@ public enum ParsingHelpers {
             ))
         }
         return offers
+    }
+
+    public static func resolveLocation(
+        rawLocation: String?,
+        title: String,
+        description: String,
+        workMode: WorkMode
+    ) -> String {
+        let cleaned = cleanRawLocation(rawLocation ?? "")
+        let normCleaned = SpainGeoDatabase.normalize(cleaned)
+        let placeholders: Set<String> = [
+            "", "remote", "remote job", "remoto", "100% remoto",
+            "teletrabajo", "work from home", "wfh", "anywhere",
+            "n/a", "na", "unknown", "no especificado", "no especificada"
+        ]
+        let isGenericCountry = normCleaned == "espana" || normCleaned == "spain" || normCleaned == "es" || normCleaned == "remoto ue" || normCleaned == "europe" || normCleaned == "worldwide"
+
+        if !placeholders.contains(normCleaned) && !isGenericCountry {
+            return cleaned
+        }
+
+        // 1. Spanish city mentioned in title or description
+        if let city = inferSpanishCity(from: title) ?? inferSpanishCity(from: description) {
+            return city
+        }
+
+        // 2. Pattern like "Teamleiter Steuern in Euskirchen" in title
+        if let titleCity = extractCityFromTitle(title) {
+            return titleCity
+        }
+
+        // 3. Recognized European city or country in description/title (useful for Arbeitnow / Remotive)
+        let combinedNorm = SpainGeoDatabase.normalize("\(title) \(description)")
+        let europeanHints: [(needle: String, label: String)] = [
+            ("zurich", "Zürich, Suiza"),
+            ("geneva", "Ginebra, Suiza"),
+            ("ginebra", "Ginebra, Suiza"),
+            ("basel", "Basilea, Suiza"),
+            ("bern", "Berna, Suiza"),
+            ("switzerland", "Suiza"),
+            ("suiza", "Suiza"),
+            ("berlin", "Berlín, Alemania"),
+            ("munich", "Múnich, Alemania"),
+            ("munchen", "Múnich, Alemania"),
+            ("frankfurt", "Fráncfort, Alemania"),
+            ("hamburg", "Hamburgo, Alemania"),
+            ("germany", "Alemania"),
+            ("deutschland", "Alemania"),
+            ("alemania", "Alemania"),
+            ("paris", "París, Francia"),
+            ("lyon", "Lyon, Francia"),
+            ("france", "Francia"),
+            ("francia", "Francia"),
+            ("london", "Londres, Reino Unido"),
+            ("londres", "Londres, Reino Unido"),
+            ("amsterdam", "Ámsterdam, Países Bajos"),
+            ("dublin", "Dublín, Irlanda"),
+            ("lisbon", "Lisboa, Portugal"),
+            ("lisboa", "Lisboa, Portugal"),
+            ("porto", "Oporto, Portugal"),
+            ("portugal", "Portugal"),
+            ("spain", "España"),
+            ("espana", "España")
+        ]
+        for hint in europeanHints {
+            if containsWholeWord(combinedNorm, word: hint.needle) {
+                return hint.label
+            }
+        }
+
+        if isGenericCountry {
+            return cleaned
+        }
+        return workMode == .remote ? "Ciudad no especificada (Remoto)" : "Ciudad no especificada"
+    }
+
+    private static func cleanRawLocation(_ raw: String) -> String {
+        let parts = raw
+            .split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        var deduplicated: [String] = []
+        for part in parts {
+            let normPart = SpainGeoDatabase.normalize(part)
+            if !deduplicated.contains(where: { SpainGeoDatabase.normalize($0) == normPart }) {
+                deduplicated.append(part)
+            }
+        }
+        return deduplicated.joined(separator: ", ")
+    }
+
+    private static func extractCityFromTitle(_ title: String) -> String? {
+        let pattern = #"\b(?:in|en)\s+([A-ZÁÉÍÓÚÜÑ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ\-]{2,}(?:\s+[A-ZÁÉÍÓÚÜÑ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ\-]{2,})?)\s*$"#
+        guard let captured = firstCapture(in: title, pattern: pattern) else { return nil }
+        let norm = SpainGeoDatabase.normalize(captured)
+        let stopWords: Set<String> = ["remote", "remoto", "tech", "software", "sales", "team", "home", "office", "english", "spanish", "german"]
+        if stopWords.contains(norm) { return nil }
+        return captured.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private static func firstCapture(in text: String, pattern: String) -> String? {
@@ -325,7 +471,7 @@ public enum ParsingHelpers {
     private static func inferSpanishCity(from text: String) -> String? {
         let norm = SpainGeoDatabase.normalize(text)
         for city in SpainGeoDatabase.availableCities {
-            if norm.contains(SpainGeoDatabase.normalize(city)) {
+            if containsWholeWord(norm, word: SpainGeoDatabase.normalize(city)) {
                 return city
             }
         }
