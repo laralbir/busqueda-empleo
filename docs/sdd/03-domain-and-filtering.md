@@ -14,9 +14,13 @@ Representa una oferta de empleo normalizada procedente de cualquier portal o imp
 
 ### 1.2 `CandidateProfile`
 Perfil completo editable desde la GUI y utilizado tanto en el filtrado como en la generación de CVs y cartas:
-- `fullName`, `headline`, `email`, `phone`, `location`, `summary`.
+- `fullName`, `headline`, `email`, `phone`, `location`, `contactSchedule` (horario preferido de contacto, ej. `"L–V 18:00–20:30"`), `summary`.
 - Enlaces: `personalWebsite`, `portfolioURL`, `linkedInURL`, `gitHubURL`.
 - Trayectoria: `experiences: [WorkExperience]`, `education: [EducationItem]`, `skills: [SkillItem]`, `languages: [LanguageRequirement]`, `projects: [PortfolioProject]`.
+
+### 1.2.1 `ApplicationDraft` (Aplicación Asistida)
+Representa un borrador de candidatura preparado antes del envío confirmado por el usuario:
+- `id`, `offerId`, `offerTitle`, `company`, `channel` (`ApplicationChannel`), `recipientEmail`, `subject`, `body` (incluye carta + `contactSchedule`), `attachmentPDFPath`, `infoJobsOfferId`, `riskAssessment`, `status` (`pendingApproval`, `sent`, `cancelled`), `createdAt`, `sentAt`.
 
 ### 1.3 `SearchCriteria` (Criterios Positivos + Reglas de Rechazo)
 Combina **lo que el candidato busca** con **reglas explícitas de rechazo automático**:
