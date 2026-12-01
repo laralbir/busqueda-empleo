@@ -316,6 +316,7 @@ public enum ParsingHelpers {
             guard rawTitle.count >= 4,
                   let resolvedURL = URL(string: rawHref, relativeTo: URL(string: baseURL))?.absoluteURL else { continue }
             let absStr = resolvedURL.absoluteString
+            guard !isNonJobBoilerplateLink(url: resolvedURL, title: rawTitle) else { continue }
             guard !seenURLs.contains(absStr) else { continue }
             seenURLs.insert(absStr)
 
@@ -433,6 +434,42 @@ public enum ParsingHelpers {
             return cleaned
         }
         return workMode == .remote ? "Ciudad no especificada (Remoto)" : "Ciudad no especificada"
+    }
+
+    private static func isNonJobBoilerplateLink(url: URL, title: String) -> Bool {
+        let host = (url.host ?? "").lowercased()
+        let path = url.path.lowercased()
+        let blockedHosts = [
+            "play.google.com", "apps.apple.com", "itunes.apple.com",
+            "facebook.com", "twitter.com", "x.com", "instagram.com",
+            "youtube.com", "tiktok.com"
+        ]
+        if blockedHosts.contains(where: { host == $0 || host.hasSuffix(".\($0)") }) {
+            return true
+        }
+        if host.contains("linkedin.com") && path.contains("/company/") {
+            return true
+        }
+        let blockedPaths = ["/login", "/registro", "/register", "/privacidad", "/privacy", "/cookies", "/aviso-legal", "/contacto", "/contact"]
+        if blockedPaths.contains(where: { path.contains($0) }) {
+            return true
+        }
+        let normTitle = SpainGeoDatabase.normalize(title)
+        let blockedTitles: Set<String> = [
+            "disponible en google play",
+            "descargar en app store",
+            "descargar en la app store",
+            "iniciar sesion",
+            "registrate",
+            "politica de privacidad",
+            "politica de cookies",
+            "cookies",
+            "aviso legal",
+            "buscar empleo",
+            "ver mas",
+            "ver todas"
+        ]
+        return blockedTitles.contains(normTitle) || normTitle.contains("google play") || normTitle.contains("app store")
     }
 
     private static func cleanRawLocation(_ raw: String) -> String {

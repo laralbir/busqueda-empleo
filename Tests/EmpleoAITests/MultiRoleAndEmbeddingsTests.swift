@@ -116,6 +116,20 @@ struct MultiRoleAndEmbeddingsTests {
         #expect(custom.roleSummary[.writing] == "gemma3:12b")
         let writingModel = custom.models.first { $0.id == custom.orchestratorConfig.writingModelId }
         #expect(writingModel?.modelIdentifier == "gemma3:12b")
+
+        // Existing bge-m3:latest with chat capabilities gets repaired to [.embedding] only
+        let legacyEmbed = LLMModelConfig(
+            name: "Ollama bge-m3:latest",
+            provider: .ollama,
+            modelIdentifier: "bge-m3:latest",
+            endpointURL: "http://localhost:11434",
+            isLocal: true,
+            capabilities: [.triage, .deepAnalysis]
+        )
+        let repaired = OllamaPresetBuilder.applyPreset(existingModels: [legacyEmbed], existingConfig: OrchestratorConfig(), environment: [:])
+        #expect(repaired.orchestratorConfig.embeddingModelId == legacyEmbed.id)
+        let updatedEmbed = repaired.models.first { $0.id == legacyEmbed.id }
+        #expect(updatedEmbed?.capabilities == [.embedding])
     }
 
     @Test("AIOrchestrator routes by explicit role and falls back to local when cloud budget exceeded")

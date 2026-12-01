@@ -147,5 +147,22 @@ struct SpainPortalsEnhancementsTests {
         #expect(parsed.count == 1)
         #expect(parsed[0].location == "Valencia")
         #expect(parsed[0].latitude != nil)
+
+        // 6. HTML fallback ignores app store / footer boilerplate links like "Disponible en Google Play"
+        let noisyHTML = """
+        <html><body>
+          <footer>
+            <a href="https://play.google.com/store/apps/details?id=es.portal.trabajo">Disponible en Google Play</a>
+            <a href="https://apps.apple.com/es/app/empleo/id12345">Descargar en App Store</a>
+          </footer>
+          <article>
+            <a href="/oferta/backend-swift-madrid-42">Backend Swift Developer</a>
+            <span>Madrid · 50.000€</span>
+          </article>
+        </body></html>
+        """
+        let cleanOffers = ParsingHelpers.extractHTMLFallbackOffers(from: noisyHTML, portal: .infoempleo, baseURL: "https://www.infoempleo.com")
+        #expect(cleanOffers.count == 1)
+        #expect(cleanOffers[0].title == "Backend Swift Developer")
     }
 }

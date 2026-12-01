@@ -102,17 +102,28 @@ public struct AIOrchestrator: Sendable {
         summary: TokenUsageSummary,
         cloudAllowed: Bool
     ) async throws -> (LLMModelConfig, Bool) {
-        let capable = models.filter { $0.capabilities.contains(task) }.sorted { $0.priority < $1.priority }
+        let capable: [LLMModelConfig]
+        if task == .embedding {
+            capable = models.filter {
+                $0.capabilities.contains(.embedding)
+                || ($0.provider == .ollama && OllamaClient.isEmbeddingModelName($0.modelIdentifier))
+                || $0.id == config.embeddingModelId
+            }.sorted { $0.priority < $1.priority }
+        } else {
+            capable = models.filter {
+                $0.capabilities.contains(task)
+                && !($0.provider == .ollama && OllamaClient.isEmbeddingModelName($0.modelIdentifier))
+            }.sorted { $0.priority < $1.priority }
+        }
         let pool: [LLMModelConfig]
         if capable.isEmpty {
             if task == .embedding {
-                let embedCandidates = models.filter {
-                    ($0.provider == .ollama && OllamaClient.isEmbeddingModelName($0.modelIdentifier))
-                    || $0.id == config.embeddingModelId
-                }.sorted { $0.priority < $1.priority }
-                pool = embedCandidates
+                pool = []
             } else {
-                pool = models.filter { !$0.capabilities.contains(.embedding) || $0.capabilities.count > 1 }.sorted { $0.priority < $1.priority }
+                pool = models.filter {
+                    (!($0.capabilities == [.embedding]))
+                    && !($0.provider == .ollama && OllamaClient.isEmbeddingModelName($0.modelIdentifier))
+                }.sorted { $0.priority < $1.priority }
             }
         } else {
             pool = capable
