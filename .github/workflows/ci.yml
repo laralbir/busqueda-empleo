@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+  test-macos:
+    name: Build & Test (macOS)
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Show Swift version
+        run: swift --version
+
+      - name: Build and test Swift package
+        run: |
+          if [ -f Package.swift ]; then
+            swift build
+            swift test
+          else
+            echo "Package.swift not initialized yet; skipping Swift build."
+          fi
