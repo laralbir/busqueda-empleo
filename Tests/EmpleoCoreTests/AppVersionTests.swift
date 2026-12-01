@@ -14,6 +14,6 @@ struct AppVersionTests {
         #expect(v3 != nil)
         #expect(v1! < v2!)
         #expect(v2! < v3!)
-        #expect(AppVersion.current == "0.1.0")
+        #expect(AppVersion.current == "0.2.0")
     }
 }
