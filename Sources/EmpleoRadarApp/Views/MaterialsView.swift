@@ -83,6 +83,36 @@ struct MaterialsView: View {
                                     }
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                 }
+
+                                GroupBox("Aplicación Asistida (Cola de Confirmación)") {
+                                    VStack(alignment: .leading, spacing: 8) {
+                                        Button("Preparar Borrador con PDF ATS") {
+                                            Task { await appState.prepareAssistedDraft(for: material) }
+                                        }
+                                        .buttonStyle(.borderedProminent)
+                                        .disabled(appState.isBusy)
+
+                                        if let draft = appState.applicationDrafts.first(where: { $0.offerId == material.offerId }) {
+                                            Text("Estado del borrador: \(draft.status.displayName)")
+                                                .font(.subheadline.bold())
+                                            Text("PDF adjunto: \(draft.attachmentPDFPath)")
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                            HStack(spacing: 10) {
+                                                Button("Abrir Borrador Email (mailto:)") {
+                                                    appState.openEmailDraft(draft)
+                                                }
+                                                if draft.infoJobsOfferId != nil && draft.status != .sent {
+                                                    Button("Enviar por API InfoJobs (OAuth2)") {
+                                                        Task { await appState.submitInfoJobsDraft(draft) }
+                                                    }
+                                                    .disabled(draft.riskAssessment.riskLevel == .prohibited || draft.riskAssessment.riskLevel == .high || appState.isBusy)
+                                                }
+                                            }
+                                        }
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                }
                             }
                         }
                     }

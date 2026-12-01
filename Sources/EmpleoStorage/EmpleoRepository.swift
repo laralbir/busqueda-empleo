@@ -83,6 +83,13 @@ public actor EmpleoRepository {
                 is_local INTEGER NOT NULL,
                 timestamp REAL NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS application_drafts (
+                id TEXT PRIMARY KEY,
+                offer_id TEXT NOT NULL UNIQUE,
+                json_value TEXT NOT NULL,
+                created_at REAL NOT NULL
+            );
             """)
     }
 
@@ -419,6 +426,43 @@ public actor EmpleoRepository {
         }
         guard let json = rows.first ?? nil else { return nil }
         return try decodeJSON(GeneratedApplicationMaterial.self, from: json)
+    }
+
+    // MARK: - Application Drafts
+
+    public func saveApplicationDraft(_ draft: ApplicationDraft) async throws {
+        let json = try encodeJSON(draft)
+        try await db.run("""
+            INSERT INTO application_drafts (id, offer_id, json_value, created_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(offer_id) DO UPDATE SET
+                id = excluded.id,
+                json_value = excluded.json_value,
+                created_at = excluded.created_at;
+            """, parameters: [
+            .text(draft.id.uuidString),
+            .text(draft.offerId.uuidString),
+            .text(json),
+            .double(draft.createdAt.timeIntervalSince1970)
+        ])
+    }
+
+    public func listApplicationDrafts() async throws -> [ApplicationDraft] {
+        let rows = try await db.query("SELECT json_value FROM application_drafts ORDER BY created_at DESC;") { stmt in
+            SQLiteColumn.text(stmt, 0)
+        }
+        return try rows.compactMap { $0 }.map { try decodeJSON(ApplicationDraft.self, from: $0) }
+    }
+
+    public func draftForOffer(offerId: UUID) async throws -> ApplicationDraft? {
+        let rows = try await db.query(
+            "SELECT json_value FROM application_drafts WHERE offer_id = ? LIMIT 1;",
+            parameters: [.text(offerId.uuidString)]
+        ) { stmt in
+            SQLiteColumn.text(stmt, 0)
+        }
+        guard let json = rows.first ?? nil else { return nil }
+        return try decodeJSON(ApplicationDraft.self, from: json)
     }
 
     // MARK: - Token Usage Ledger

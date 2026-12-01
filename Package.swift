@@ -46,7 +46,8 @@ let package = Package(
             dependencies: ["EmpleoCore", "EmpleoStorage", "EmpleoPortals", "EmpleoAI"],
             linkerSettings: [
                 .linkedFramework("Network"),
-                .linkedFramework("CryptoKit")
+                .linkedFramework("CryptoKit"),
+                .linkedFramework("UserNotifications")
             ]
         ),
         .executableTarget(

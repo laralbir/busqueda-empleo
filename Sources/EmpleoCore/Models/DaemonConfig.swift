@@ -141,6 +141,8 @@ public struct DaemonConfig: Codable, Sendable, Equatable {
     public var minimumViabilityScoreForCV: Double
     public var autoApplyPolicy: AutoApplyPolicy
     public var launchAtLogin: Bool
+    public var notifyOnHighViability: Bool
+    public var highViabilityNotificationThreshold: Double
 
     public init(
         scheduleMode: DaemonScheduleMode = .interval,
@@ -156,7 +158,9 @@ public struct DaemonConfig: Codable, Sendable, Equatable {
         minimumMatchScoreForAI: Double = 30,
         minimumViabilityScoreForCV: Double = 65,
         autoApplyPolicy: AutoApplyPolicy = AutoApplyPolicy(),
-        launchAtLogin: Bool = false
+        launchAtLogin: Bool = false,
+        notifyOnHighViability: Bool = true,
+        highViabilityNotificationThreshold: Double = 80
     ) {
         self.scheduleMode = scheduleMode
         self.intervalMinutes = max(5, intervalMinutes)
@@ -168,6 +172,28 @@ public struct DaemonConfig: Codable, Sendable, Equatable {
         self.minimumViabilityScoreForCV = minimumViabilityScoreForCV
         self.autoApplyPolicy = autoApplyPolicy
         self.launchAtLogin = launchAtLogin
+        self.notifyOnHighViability = notifyOnHighViability
+        self.highViabilityNotificationThreshold = highViabilityNotificationThreshold
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.scheduleMode = try c.decodeIfPresent(DaemonScheduleMode.self, forKey: .scheduleMode) ?? .interval
+        self.intervalMinutes = max(5, try c.decodeIfPresent(Int.self, forKey: .intervalMinutes) ?? 120)
+        self.fixedTimes = try c.decodeIfPresent([DailyScheduleTime].self, forKey: .fixedTimes) ?? [
+            DailyScheduleTime(hour: 9, minute: 0),
+            DailyScheduleTime(hour: 14, minute: 0),
+            DailyScheduleTime(hour: 19, minute: 0)
+        ]
+        self.activeWeekdays = try c.decodeIfPresent(Set<Int>.self, forKey: .activeWeekdays) ?? [2, 3, 4, 5, 6]
+        self.autoAnalyzeWithAI = try c.decodeIfPresent(Bool.self, forKey: .autoAnalyzeWithAI) ?? true
+        self.autoGenerateMaterials = try c.decodeIfPresent(Bool.self, forKey: .autoGenerateMaterials) ?? true
+        self.minimumMatchScoreForAI = try c.decodeIfPresent(Double.self, forKey: .minimumMatchScoreForAI) ?? 30
+        self.minimumViabilityScoreForCV = try c.decodeIfPresent(Double.self, forKey: .minimumViabilityScoreForCV) ?? 65
+        self.autoApplyPolicy = try c.decodeIfPresent(AutoApplyPolicy.self, forKey: .autoApplyPolicy) ?? AutoApplyPolicy()
+        self.launchAtLogin = try c.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? false
+        self.notifyOnHighViability = try c.decodeIfPresent(Bool.self, forKey: .notifyOnHighViability) ?? true
+        self.highViabilityNotificationThreshold = try c.decodeIfPresent(Double.self, forKey: .highViabilityNotificationThreshold) ?? 80
     }
 }
 

@@ -18,6 +18,7 @@ struct CriteriaAndPortalsView: View {
     @State private var newBannedCompany = ""
     @State private var infoJobsId = ""
     @State private var infoJobsSecret = ""
+    @State private var infoJobsOAuthToken = ""
     @State private var adzunaId = ""
     @State private var adzunaKey = ""
     @State private var joobleKey = ""
@@ -201,6 +202,10 @@ struct CriteriaAndPortalsView: View {
                                 SecureField("Client Secret", text: $infoJobsSecret)
                             }
                             GridRow {
+                                Text("InfoJobs OAuth2 Token").frame(width: 160, alignment: .trailing)
+                                SecureField("OAuth2 Token (opcional para aplicar)", text: $infoJobsOAuthToken)
+                            }
+                            GridRow {
                                 Text("Adzuna App ID").frame(width: 160, alignment: .trailing)
                                 TextField("App ID", text: $adzunaId)
                             }
@@ -370,6 +375,7 @@ struct CriteriaAndPortalsView: View {
     private func loadSecrets() async {
         infoJobsId = (try? await appState.secretStore.getSecret(forKey: PortalSecretKeys.infoJobsClientId)) ?? ""
         infoJobsSecret = (try? await appState.secretStore.getSecret(forKey: PortalSecretKeys.infoJobsClientSecret)) ?? ""
+        infoJobsOAuthToken = (try? await appState.secretStore.getSecret(forKey: PortalSecretKeys.infoJobsOAuthToken)) ?? ""
         adzunaId = (try? await appState.secretStore.getSecret(forKey: PortalSecretKeys.adzunaAppId)) ?? ""
         adzunaKey = (try? await appState.secretStore.getSecret(forKey: PortalSecretKeys.adzunaAppKey)) ?? ""
         joobleKey = (try? await appState.secretStore.getSecret(forKey: PortalSecretKeys.joobleAPIKey)) ?? ""
@@ -378,6 +384,7 @@ struct CriteriaAndPortalsView: View {
     private func saveSecrets() async {
         try? await saveOrDelete(infoJobsId, key: PortalSecretKeys.infoJobsClientId)
         try? await saveOrDelete(infoJobsSecret, key: PortalSecretKeys.infoJobsClientSecret)
+        try? await saveOrDelete(infoJobsOAuthToken, key: PortalSecretKeys.infoJobsOAuthToken)
         try? await saveOrDelete(adzunaId, key: PortalSecretKeys.adzunaAppId)
         try? await saveOrDelete(adzunaKey, key: PortalSecretKeys.adzunaAppKey)
         try? await saveOrDelete(joobleKey, key: PortalSecretKeys.joobleAPIKey)

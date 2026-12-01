@@ -133,3 +133,66 @@ public struct GeneratedApplicationMaterial: Codable, Sendable, Equatable, Identi
         self.autoApplyAssessment = autoApplyAssessment
     }
 }
+
+public enum ApplicationDraftStatus: String, Codable, Sendable, CaseIterable {
+    case pendingApproval
+    case sent
+    case cancelled
+
+    public var displayName: String {
+        switch self {
+        case .pendingApproval: return "Pendiente de confirmación"
+        case .sent: return "Enviado"
+        case .cancelled: return "Cancelado"
+        }
+    }
+}
+
+public struct ApplicationDraft: Codable, Sendable, Equatable, Identifiable {
+    public var id: UUID
+    public var offerId: UUID
+    public var offerTitle: String
+    public var company: String
+    public var channel: ApplicationChannel
+    public var recipientEmail: String?
+    public var subject: String
+    public var body: String
+    public var attachmentPDFPath: String
+    public var infoJobsOfferId: String?
+    public var riskAssessment: AutoApplyAssessment
+    public var status: ApplicationDraftStatus
+    public var createdAt: Date
+    public var sentAt: Date?
+
+    public init(
+        id: UUID = UUID(),
+        offerId: UUID,
+        offerTitle: String,
+        company: String,
+        channel: ApplicationChannel,
+        recipientEmail: String? = nil,
+        subject: String,
+        body: String,
+        attachmentPDFPath: String,
+        infoJobsOfferId: String? = nil,
+        riskAssessment: AutoApplyAssessment,
+        status: ApplicationDraftStatus = .pendingApproval,
+        createdAt: Date = Date(),
+        sentAt: Date? = nil
+    ) {
+        self.id = id
+        self.offerId = offerId
+        self.offerTitle = offerTitle
+        self.company = company
+        self.channel = channel
+        self.recipientEmail = recipientEmail
+        self.subject = subject
+        self.body = body
+        self.attachmentPDFPath = attachmentPDFPath
+        self.infoJobsOfferId = infoJobsOfferId
+        self.riskAssessment = riskAssessment
+        self.status = status
+        self.createdAt = createdAt
+        self.sentAt = sentAt
+    }
+}

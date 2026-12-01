@@ -106,6 +106,17 @@ struct DaemonView: View {
                         Toggle("Analizar automáticamente ofertas compatibles con IA", isOn: $appState.daemonConfig.autoAnalyzeWithAI)
                         Toggle("Generar CV y Carta automáticamente para ofertas viables", isOn: $appState.daemonConfig.autoGenerateMaterials)
                         Toggle("Permitir auto-aplicación en ofertas de riesgo Bajo (API oficial/email)", isOn: $appState.daemonConfig.autoApplyPolicy.enabled)
+                        Divider()
+                        Toggle("Notificaciones nativas macOS para ofertas de alta viabilidad", isOn: $appState.daemonConfig.notifyOnHighViability)
+                        if appState.daemonConfig.notifyOnHighViability {
+                            HStack {
+                                Text("Umbral de viabilidad para notificar: \(Int(appState.daemonConfig.highViabilityNotificationThreshold))%")
+                                Slider(value: $appState.daemonConfig.highViabilityNotificationThreshold, in: 50...95, step: 5)
+                            }
+                        }
+                        Text("El daemon corre de forma independiente y continúa activo aunque cierres esta ventana o salgas de la aplicación gráfica.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
                     .padding(6)
                 }

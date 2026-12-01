@@ -22,6 +22,7 @@ public final class AppState {
     public var daemonStatus: DaemonStatusSnapshot = DaemonStatusSnapshot()
     public var daemonLogs: [DaemonLogEntry] = []
     public var materials: [GeneratedApplicationMaterial] = []
+    public var applicationDrafts: [ApplicationDraft] = []
     public var tokenSummary: TokenUsageSummary = TokenUsageSummary()
     public var tokenRecords: [TokenUsageRecord] = []
     public var updateCheck: UpdateCheckResult?
@@ -32,6 +33,7 @@ public final class AppState {
     public var errorBanner: String?
 
     private var repository: EmpleoRepository?
+    private var pollingTask: Task<Void, Never>?
     public let secretStore: KeychainSecretStore = KeychainSecretStore()
     public let daemonController: DaemonProcessController = DaemonProcessController()
     public let updater: GitHubReleaseUpdater = GitHubReleaseUpdater()
@@ -45,6 +47,7 @@ public final class AppState {
             self.repository = repo
             await reloadAll()
             self.launchAgentInstalled = LaunchAgentManager.isInstalled()
+            startDaemonStatusPolling()
         } catch {
             self.errorBanner = "Error inicializando base de datos: \(error.localizedDescription)"
         }
@@ -63,6 +66,7 @@ public final class AppState {
             orchestratorConfig = try await repo.loadOrchestratorConfig()
             daemonConfig = try await repo.loadDaemonConfig()
             materials = try await repo.listGeneratedMaterials()
+            applicationDrafts = try await repo.listApplicationDrafts()
             tokenSummary = try await repo.tokenUsageSummary()
             tokenRecords = try await repo.listTokenUsage(limit: 50)
             daemonStatus = await daemonController.fetchStatus()
@@ -317,6 +321,66 @@ public final class AppState {
             statusBanner = "Archivo .\(ext) exportado."
         } catch {
             errorBanner = error.localizedDescription
+        }
+    }
+
+    // MARK: - Assisted Application
+
+    public func prepareAssistedDraft(for material: GeneratedApplicationMaterial) async {
+        guard let repo = repository else { return }
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            guard let offer = try await repo.findOffer(id: material.offerId) else {
+                errorBanner = "No se encontró la oferta asociada."
+                return
+            }
+            let service = AssistedApplicationService(repository: repo, secretStore: secretStore)
+            let draft = try await service.prepareDraft(offer: offer, profile: profile, material: material)
+            statusBanner = "Borrador preparado con PDF ATS en \(URL(fileURLWithPath: draft.attachmentPDFPath).lastPathComponent)."
+            await reloadAll()
+        } catch {
+            errorBanner = error.localizedDescription
+        }
+    }
+
+    public func openEmailDraft(_ draft: ApplicationDraft) {
+        let pdfURL = URL(fileURLWithPath: draft.attachmentPDFPath)
+        if FileManager.default.fileExists(atPath: pdfURL.path) {
+            NSWorkspace.shared.activateFileViewerSelecting([pdfURL])
+        }
+        if let mailURL = AssistedApplicationService.makeMailtoURL(for: draft) {
+            NSWorkspace.shared.open(mailURL)
+        }
+    }
+
+    public func submitInfoJobsDraft(_ draft: ApplicationDraft) async {
+        guard let repo = repository else { return }
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            let service = AssistedApplicationService(repository: repo, secretStore: secretStore)
+            _ = try await service.submitOfficialInfoJobsApplication(draft: draft)
+            statusBanner = "Candidatura enviada oficialmente vía API InfoJobs."
+            await reloadAll()
+        } catch {
+            errorBanner = error.localizedDescription
+        }
+    }
+
+    private func startDaemonStatusPolling() {
+        pollingTask?.cancel()
+        pollingTask = Task { [weak self] in
+            while let self, !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(5))
+                if Task.isCancelled { break }
+                let status = await self.daemonController.fetchStatus()
+                let logs = await self.daemonController.fetchLogs()
+                await MainActor.run {
+                    self.daemonStatus = status
+                    self.daemonLogs = logs
+                }
+            }
         }
     }
 

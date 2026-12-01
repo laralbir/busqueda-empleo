@@ -25,6 +25,7 @@ jobs:
         run: |
           if [ -f Package.swift ]; then
             swift build
+            swift build --product empleo-daemon
             swift test
           else
             echo "Package.swift not initialized yet; skipping Swift build."
