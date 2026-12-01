@@ -22,6 +22,16 @@ struct CriteriaAndPortalsView: View {
     @State private var adzunaKey = ""
     @State private var joobleKey = ""
 
+    @State private var showAddMCPSheet = false
+    @State private var mcpName = ""
+    @State private var mcpTransport: MCPTransportType = .streamableHTTP
+    @State private var mcpEndpoint = "https://"
+    @State private var mcpCommand = "/usr/bin/env"
+    @State private var mcpArgs = "npx, -y, adzuna-mcp"
+    @State private var mcpToolName = "search_jobs"
+    @State private var mcpToken = ""
+    @State private var discoveredMCPTools: [MCPToolDescriptor] = []
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
@@ -173,7 +183,12 @@ struct CriteriaAndPortalsView: View {
                 GroupBox("Portales de Empleo en España (Credenciales en Keychain)") {
                     VStack(alignment: .leading, spacing: 10) {
                         ForEach($appState.portalSettings) { $setting in
-                            Toggle("\(setting.portal.displayName) (\(setting.portal.supportsOfficialAPI ? "API Oficial/Abierta" : "HTML/JSON-LD"))", isOn: $setting.isEnabled)
+                            HStack {
+                                Toggle("\(setting.portal.displayName) (\(setting.portal.supportsOfficialAPI ? "API Oficial/Abierta" : "HTML/JSON-LD"))", isOn: $setting.isEnabled)
+                                Spacer()
+                                Stepper("Páginas: \(setting.maxPages)", value: $setting.maxPages, in: 1...10)
+                                    .frame(width: 150)
+                            }
                         }
                         Divider()
                         Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
@@ -202,8 +217,118 @@ struct CriteriaAndPortalsView: View {
                     }
                     .padding(6)
                 }
+
+                GroupBox("Servidores MCP de Portales de Empleo (Indeed, Adzuna, JobSpy, etc.)") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text("Conecta servidores MCP externos o locales (`tools/list` y `tools/call`).")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Button("Añadir Servidor MCP") {
+                                showAddMCPSheet = true
+                            }
+                        }
+                        ForEach($appState.mcpPortalServers) { $server in
+                            HStack {
+                                Toggle("", isOn: $server.isEnabled)
+                                VStack(alignment: .leading) {
+                                    Text("\(server.name) · \(server.transport.displayName)")
+                                        .font(.headline)
+                                    Text("Herramienta: \(server.searchToolName) · \(server.transport == .streamableHTTP ? server.endpointURL : "\(server.command) \(server.arguments.joined(separator: " "))")")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Button(role: .destructive) {
+                                    let id = server.id
+                                    appState.mcpPortalServers.removeAll { $0.id == id }
+                                } label: { Image(systemName: "trash") }
+                            }
+                            Divider()
+                        }
+                    }
+                    .padding(6)
+                }
             }
             .padding()
+        }
+        .sheet(isPresented: $showAddMCPSheet) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Nuevo Servidor MCP de Empleo").font(.headline)
+                TextField("Nombre (ej. Indeed MCP, Adzuna MCP)", text: $mcpName)
+                Picker("Transporte", selection: $mcpTransport) {
+                    ForEach(MCPTransportType.allCases) { t in
+                        Text(t.displayName).tag(t)
+                    }
+                }
+                if mcpTransport == .streamableHTTP {
+                    TextField("Endpoint URL (Streamable HTTP)", text: $mcpEndpoint)
+                    SecureField("Bearer Token opcional (Keychain)", text: $mcpToken)
+                } else {
+                    TextField("Comando ejecutable (ej. /usr/bin/python3)", text: $mcpCommand)
+                    TextField("Argumentos (separados por comas)", text: $mcpArgs)
+                }
+                HStack {
+                    TextField("Herramienta de búsqueda", text: $mcpToolName)
+                    Button("Descubrir Herramientas") {
+                        let tempServer = MCPPortalServerConfig(
+                            name: mcpName.isEmpty ? "MCP" : mcpName,
+                            transport: mcpTransport,
+                            endpointURL: mcpEndpoint,
+                            command: mcpCommand,
+                            arguments: splitCSV(mcpArgs),
+                            searchToolName: mcpToolName
+                        )
+                        let tok = mcpToken.isEmpty ? nil : mcpToken
+                        Task {
+                            discoveredMCPTools = await appState.discoverMCPTools(for: tempServer, token: tok)
+                            if let first = discoveredMCPTools.first {
+                                mcpToolName = first.name
+                            }
+                        }
+                    }
+                }
+                if !discoveredMCPTools.isEmpty {
+                    Picker("Seleccionar herramienta", selection: $mcpToolName) {
+                        ForEach(discoveredMCPTools) { t in
+                            Text("\(t.name) — \(t.description ?? "")").tag(t.name)
+                        }
+                    }
+                }
+                HStack {
+                    Spacer()
+                    Button("Cancelar") { showAddMCPSheet = false }
+                    Button("Guardar MCP") {
+                        let id = UUID()
+                        let tokenRef = mcpToken.trimmingCharacters(in: .whitespaces).isEmpty ? nil : "mcp.token.\(id.uuidString)"
+                        let server = MCPPortalServerConfig(
+                            id: id,
+                            name: mcpName.isEmpty ? "Servidor MCP" : mcpName,
+                            transport: mcpTransport,
+                            endpointURL: mcpEndpoint,
+                            command: mcpCommand,
+                            arguments: splitCSV(mcpArgs),
+                            searchToolName: mcpToolName,
+                            authTokenSecretRef: tokenRef
+                        )
+                        appState.mcpPortalServers.append(server)
+                        let secret = mcpToken
+                        showAddMCPSheet = false
+                        mcpName = ""; mcpToken = ""; discoveredMCPTools = []
+                        Task {
+                            if let tokenRef, !secret.isEmpty {
+                                try? await appState.secretStore.setSecret(secret, forKey: tokenRef)
+                            }
+                            await appState.saveCriteriaAndPortals()
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+            }
+            .textFieldStyle(.roundedBorder)
+            .padding()
+            .frame(width: 520)
         }
         .task {
             loadFieldsFromModel()

@@ -25,24 +25,85 @@ public struct PortalSettings: Codable, Sendable, Equatable, Identifiable {
     public var portal: PortalSource
     public var isEnabled: Bool
     public var rateLimitSeconds: Double
+    public var maxPages: Int
 
-    public init(portal: PortalSource, isEnabled: Bool = true, rateLimitSeconds: Double = 2.0) {
+    public init(portal: PortalSource, isEnabled: Bool = true, rateLimitSeconds: Double = 2.0, maxPages: Int = 1) {
         self.portal = portal
         self.isEnabled = isEnabled
         self.rateLimitSeconds = rateLimitSeconds
+        self.maxPages = max(1, maxPages)
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.portal = try c.decode(PortalSource.self, forKey: .portal)
+        self.isEnabled = try c.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? true
+        self.rateLimitSeconds = try c.decodeIfPresent(Double.self, forKey: .rateLimitSeconds) ?? 2.0
+        self.maxPages = max(1, try c.decodeIfPresent(Int.self, forKey: .maxPages) ?? 1)
     }
 
     public static var defaults: [PortalSettings] {
         [
-            PortalSettings(portal: .infoJobs, isEnabled: true, rateLimitSeconds: 0.5),
-            PortalSettings(portal: .adzuna, isEnabled: true, rateLimitSeconds: 0.5),
-            PortalSettings(portal: .jooble, isEnabled: true, rateLimitSeconds: 0.5),
-            PortalSettings(portal: .tecnoempleo, isEnabled: true, rateLimitSeconds: 2.0),
-            PortalSettings(portal: .manfred, isEnabled: true, rateLimitSeconds: 2.0),
-            PortalSettings(portal: .infoempleo, isEnabled: true, rateLimitSeconds: 2.0),
-            PortalSettings(portal: .remotive, isEnabled: true, rateLimitSeconds: 0.5),
-            PortalSettings(portal: .arbeitnow, isEnabled: true, rateLimitSeconds: 0.5)
+            PortalSettings(portal: .infoJobs, isEnabled: true, rateLimitSeconds: 0.5, maxPages: 2),
+            PortalSettings(portal: .adzuna, isEnabled: true, rateLimitSeconds: 0.5, maxPages: 2),
+            PortalSettings(portal: .jooble, isEnabled: true, rateLimitSeconds: 0.5, maxPages: 1),
+            PortalSettings(portal: .tecnoempleo, isEnabled: true, rateLimitSeconds: 2.0, maxPages: 1),
+            PortalSettings(portal: .manfred, isEnabled: true, rateLimitSeconds: 2.0, maxPages: 1),
+            PortalSettings(portal: .infoempleo, isEnabled: true, rateLimitSeconds: 2.0, maxPages: 1),
+            PortalSettings(portal: .remotive, isEnabled: true, rateLimitSeconds: 0.5, maxPages: 1),
+            PortalSettings(portal: .arbeitnow, isEnabled: true, rateLimitSeconds: 0.5, maxPages: 1)
         ]
+    }
+}
+
+public enum MCPTransportType: String, Codable, Sendable, CaseIterable, Identifiable {
+    case streamableHTTP
+    case stdio
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .streamableHTTP: return "HTTP (Streamable MCP)"
+        case .stdio: return "Local (stdio)"
+        }
+    }
+}
+
+public struct MCPPortalServerConfig: Codable, Sendable, Equatable, Identifiable {
+    public var id: UUID
+    public var name: String
+    public var isEnabled: Bool
+    public var transport: MCPTransportType
+    public var endpointURL: String
+    public var command: String
+    public var arguments: [String]
+    public var searchToolName: String
+    public var countryCode: String
+    public var authTokenSecretRef: String?
+
+    public init(
+        id: UUID = UUID(),
+        name: String,
+        isEnabled: Bool = true,
+        transport: MCPTransportType = .streamableHTTP,
+        endpointURL: String = "",
+        command: String = "",
+        arguments: [String] = [],
+        searchToolName: String = "search_jobs",
+        countryCode: String = "es",
+        authTokenSecretRef: String? = nil
+    ) {
+        self.id = id
+        self.name = name
+        self.isEnabled = isEnabled
+        self.transport = transport
+        self.endpointURL = endpointURL
+        self.command = command
+        self.arguments = arguments
+        self.searchToolName = searchToolName
+        self.countryCode = countryCode
+        self.authTokenSecretRef = authTokenSecretRef
     }
 }
 

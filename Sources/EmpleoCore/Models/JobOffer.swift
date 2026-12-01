@@ -9,6 +9,7 @@ public enum PortalSource: String, Codable, Sendable, CaseIterable, Identifiable 
     case infoempleo = "infoempleo"
     case remotive = "remotive"
     case arbeitnow = "arbeitnow"
+    case mcp = "mcp"
     case manual = "manual"
 
     public var id: String { rawValue }
@@ -23,13 +24,14 @@ public enum PortalSource: String, Codable, Sendable, CaseIterable, Identifiable 
         case .infoempleo: return "Infoempleo"
         case .remotive: return "Remotive"
         case .arbeitnow: return "Arbeitnow"
+        case .mcp: return "Portal MCP"
         case .manual: return "Importación Manual"
         }
     }
 
     public var supportsOfficialAPI: Bool {
         switch self {
-        case .infoJobs, .adzuna, .jooble, .remotive, .arbeitnow:
+        case .infoJobs, .adzuna, .jooble, .remotive, .arbeitnow, .mcp:
             return true
         case .tecnoempleo, .manfred, .infoempleo, .manual:
             return false
