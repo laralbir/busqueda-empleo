@@ -153,4 +153,8 @@ public enum SQLiteColumn {
         guard sqlite3_column_type(stmt, index) != SQLITE_NULL else { return nil }
         return sqlite3_column_double(stmt, index)
     }
+
+    public static func columnCount(_ stmt: OpaquePointer) -> Int32 {
+        sqlite3_column_count(stmt)
+    }
 }

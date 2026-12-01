@@ -52,6 +52,7 @@ struct MaterialsView: View {
                         Text("CV Adaptado").tag(0)
                         Text("Carta de Presentación").tag(1)
                         Text("ATS & Auto-Apply").tag(2)
+                        Text("Entrevista").tag(3)
                     }
                     .pickerStyle(.segmented)
 
@@ -66,7 +67,7 @@ struct MaterialsView: View {
                             Text(material.coverLetter)
                                 .textSelection(.enabled)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                        default:
+                        case 2:
                             VStack(alignment: .leading, spacing: 10) {
                                 GroupBox("Keywords ATS incluidas") {
                                     Text(material.tailoredCV.atsKeywordsIncluded.joined(separator: ", "))
@@ -114,6 +115,8 @@ struct MaterialsView: View {
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                 }
                             }
+                        default:
+                            interviewTabView(for: material)
                         }
                     }
                 }
@@ -126,6 +129,102 @@ struct MaterialsView: View {
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+        }
+    }
+
+    @ViewBuilder
+    private func interviewTabView(for material: GeneratedApplicationMaterial) -> some View {
+        if let guide = appState.interviewPreps.first(where: { $0.offerId == material.offerId }) {
+            VStack(alignment: .leading, spacing: 12) {
+                GroupBox("Enfoque de la entrevista · \(guide.modelUsed)") {
+                    Text(guide.roleSummary)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+
+                if !guide.technicalQuestions.isEmpty {
+                    GroupBox("Preguntas Técnicas (\(guide.technicalQuestions.count))") {
+                        VStack(alignment: .leading, spacing: 8) {
+                            ForEach(guide.technicalQuestions) { qa in
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("[\(qa.category)] \(qa.question)")
+                                        .font(.headline)
+                                    Text("Enfoque sugerido: \(qa.suggestedAnswer)")
+                                        .font(.callout)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Divider()
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+
+                if !guide.behavioralQuestions.isEmpty {
+                    GroupBox("Preguntas Conductuales STAR (\(guide.behavioralQuestions.count))") {
+                        VStack(alignment: .leading, spacing: 8) {
+                            ForEach(guide.behavioralQuestions) { qa in
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("[\(qa.category)] \(qa.question)")
+                                        .font(.headline)
+                                    Text("Enfoque sugerido: \(qa.suggestedAnswer)")
+                                        .font(.callout)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Divider()
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+
+                if !guide.questionsToAskCompany.isEmpty {
+                    GroupBox("Preguntas inteligentes para hacer a la empresa") {
+                        VStack(alignment: .leading, spacing: 4) {
+                            ForEach(guide.questionsToAskCompany, id: \.self) { q in
+                                Text("• \(q)")
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+
+                if !guide.gapMitigationTips.isEmpty {
+                    GroupBox("Mitigación de brechas") {
+                        VStack(alignment: .leading, spacing: 4) {
+                            ForEach(guide.gapMitigationTips, id: \.self) { tip in
+                                Text("• \(tip)")
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+
+                if !guide.salaryNegotiationTips.isEmpty {
+                    GroupBox("Negociación salarial (EUR)") {
+                        VStack(alignment: .leading, spacing: 4) {
+                            ForEach(guide.salaryNegotiationTips, id: \.self) { tip in
+                                Text("• \(tip)")
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+            }
+            .textSelection(.enabled)
+        } else {
+            VStack(spacing: 12) {
+                Text("Aún no se ha generado la guía de entrevista para esta vacante.")
+                    .foregroundStyle(.secondary)
+                if let offer = appState.offers.first(where: { $0.id == material.offerId }) {
+                    Button("Generar Guía de Entrevista") {
+                        Task { await appState.generateInterviewPrep(for: offer) }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(appState.isBusy)
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 200)
         }
     }
 }

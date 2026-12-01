@@ -15,12 +15,26 @@ public struct LLMCompletionResponse: Sendable, Equatable {
     }
 }
 
+public struct EmbeddingResponse: Sendable, Equatable {
+    public let vector: [Double]
+    public let inputTokens: Int
+    public let estimatedCostUSD: Double
+
+    public init(vector: [Double], inputTokens: Int, estimatedCostUSD: Double) {
+        self.vector = vector
+        self.inputTokens = inputTokens
+        self.estimatedCostUSD = estimatedCostUSD
+    }
+}
+
 public enum AIError: Error, LocalizedError, Sendable {
     case noEligibleModel(AITaskType)
     case missingAPIKey(modelName: String)
     case invalidEndpoint(String)
     case httpError(statusCode: Int, body: String)
     case invalidResponse(String)
+    case cliBinaryNotFound(tool: String, searchedPaths: [String])
+    case cliExecutionFailed(tool: String, exitCode: Int32, stderr: String)
 
     public var errorDescription: String? {
         switch self {
@@ -34,6 +48,10 @@ public enum AIError: Error, LocalizedError, Sendable {
             return "Error HTTP \(code) del proveedor IA: \(body.prefix(200))"
         case .invalidResponse(let msg):
             return "Respuesta inválida del modelo IA: \(msg)"
+        case .cliBinaryNotFound(let tool, let searchedPaths):
+            return "No se encontró el binario CLI '\(tool)' en: \(searchedPaths.joined(separator: ", "))"
+        case .cliExecutionFailed(let tool, let exitCode, let stderr):
+            return "El CLI '\(tool)' falló (código \(exitCode)): \(stderr.prefix(220))"
         }
     }
 }
@@ -45,6 +63,14 @@ public protocol LLMClient: Sendable {
         userPrompt: String,
         apiKey: String?
     ) async throws -> LLMCompletionResponse
+}
+
+public protocol EmbeddingClient: Sendable {
+    func embed(
+        model: LLMModelConfig,
+        input: String,
+        apiKey: String?
+    ) async throws -> EmbeddingResponse
 }
 
 public enum LLMCostCalculator {

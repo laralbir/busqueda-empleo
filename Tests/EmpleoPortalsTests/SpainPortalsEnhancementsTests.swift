@@ -96,4 +96,56 @@ struct SpainPortalsEnhancementsTests {
             .search(criteria: SearchCriteria(targetRoles: ["Swift"]))
         #expect(adzOffers.count == 2)
     }
+
+    @Test("Resolves job city/location accurately, parses array jobLocation, rejects Meuse false positive, and extracts Deutsch/English")
+    func cityResolutionAndLanguageAndRemotiveFilter() async throws {
+        // 1. JobOffer.displayLocation avoids raw "Remote job"
+        let legacyOffer = JobOffer(
+            portal: .arbeitnow,
+            externalId: "arb-1",
+            url: URL(string: "https://arbeitnow.com/1")!,
+            title: "Software Test Engineer",
+            company: "SwissPeak Partners GmbH",
+            location: "Remote job",
+            workMode: .remote
+        )
+        #expect(legacyOffer.displayLocation == "Ciudad no especificada (Remoto)")
+
+        // 2. ParsingHelpers.resolveLocation extracts country/city from description or deduplicates
+        #expect(ParsingHelpers.resolveLocation(rawLocation: "Madrid, Madrid", title: "Dev", description: "", workMode: .onsite) == "Madrid")
+        #expect(ParsingHelpers.resolveLocation(rawLocation: "Remote job", title: "Test Engineer", description: "Find more Jobs in Switzerland on Arbeitnow", workMode: .remote) == "Suiza")
+        #expect(ParsingHelpers.resolveLocation(rawLocation: "Remote job", title: "Swift Dev", description: "Equipo distribuido en Barcelona", workMode: .remote) == "Barcelona")
+        #expect(ParsingHelpers.resolveLocation(rawLocation: "Remote job", title: "Remote QA", description: "No city mentioned", workMode: .remote) == "Ciudad no especificada (Remoto)")
+
+        // 3. RemotiveConnector.isRelevantToSpain does NOT match "Meuse" as "eu"
+        #expect(RemotiveConnector.isRelevantToSpain("Meuse, Grand Est, France") == false)
+        #expect(RemotiveConnector.isRelevantToSpain("Europe / EMEA") == true)
+        #expect(RemotiveConnector.isRelevantToSpain("Spain") == true)
+        #expect(RemotiveConnector.isRelevantToSpain("EU Only") == true)
+
+        // 4. ParsingHelpers.extractLanguages supports German/French/English tokens
+        let langs = ParsingHelpers.extractLanguages(from: "Sehr gutes Deutsch und fliessendes Englisch, French B1.")
+        #expect(langs.contains(where: { $0.language == "Alemán" }))
+        #expect(langs.contains(where: { $0.language == "Inglés" }))
+        #expect(langs.contains(where: { $0.language == "Francés" }))
+
+        // 5. JSON-LD with jobLocation array resolves clean city and coordinates
+        let jsonLDArrayHTML = """
+        <html><head><script type="application/ld+json">
+        {
+          "@type": "JobPosting",
+          "identifier": "ld-arr-1",
+          "title": "iOS Architect",
+          "description": "Trabajo híbrido",
+          "hiringOrganization": {"name": "AppCo"},
+          "jobLocation": [{"@type": "Place", "address": {"addressLocality": "Valencia", "addressRegion": "Valencia"}}],
+          "url": "https://example.com/job/1"
+        }
+        </script></head></html>
+        """
+        let parsed = ParsingHelpers.extractJSONLDJobPostings(from: jsonLDArrayHTML, portal: .tecnoempleo, defaultBaseURL: "https://www.tecnoempleo.com")
+        #expect(parsed.count == 1)
+        #expect(parsed[0].location == "Valencia")
+        #expect(parsed[0].latitude != nil)
+    }
 }

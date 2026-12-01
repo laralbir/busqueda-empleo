@@ -151,6 +151,7 @@ public struct JobOffer: Codable, Sendable, Equatable, Identifiable {
     public var appliedAt: Date?
     public var rejectionReasons: [String]
     public var matchScore: Double?
+    public var semanticScore: Double?
     public var viabilityScore: Double?
     public var aiViabilitySummary: String?
     public var applicationChannel: ApplicationChannel
@@ -181,6 +182,7 @@ public struct JobOffer: Codable, Sendable, Equatable, Identifiable {
         appliedAt: Date? = nil,
         rejectionReasons: [String] = [],
         matchScore: Double? = nil,
+        semanticScore: Double? = nil,
         viabilityScore: Double? = nil,
         aiViabilitySummary: String? = nil,
         applicationChannel: ApplicationChannel = .unknown
@@ -210,6 +212,7 @@ public struct JobOffer: Codable, Sendable, Equatable, Identifiable {
         self.appliedAt = appliedAt
         self.rejectionReasons = rejectionReasons
         self.matchScore = matchScore
+        self.semanticScore = semanticScore
         self.viabilityScore = viabilityScore
         self.aiViabilitySummary = aiViabilitySummary
         self.applicationChannel = applicationChannel
@@ -224,6 +227,33 @@ public struct JobOffer: Codable, Sendable, Equatable, Identifiable {
         case .hourly: factor = 1800
         }
         return (salaryMinEUR.map { $0 * factor }, salaryMaxEUR.map { $0 * factor })
+    }
+
+    /// Clean city/location display string, avoiding raw placeholders like "Remote job".
+    public var displayLocation: String {
+        let parts = location
+            .split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+
+        var deduplicated: [String] = []
+        for part in parts {
+            let normPart = SpainGeoDatabase.normalize(part)
+            if !deduplicated.contains(where: { SpainGeoDatabase.normalize($0) == normPart }) {
+                deduplicated.append(part)
+            }
+        }
+        let cleaned = deduplicated.joined(separator: ", ")
+        let norm = SpainGeoDatabase.normalize(cleaned)
+        let placeholders: Set<String> = [
+            "", "remote", "remote job", "remoto", "100% remoto",
+            "teletrabajo", "work from home", "wfh", "anywhere",
+            "n/a", "na", "unknown", "no especificado", "no especificada"
+        ]
+        if placeholders.contains(norm) {
+            return workMode == .remote ? "Ciudad no especificada (Remoto)" : "Ciudad no especificada"
+        }
+        return cleaned
     }
 }
 

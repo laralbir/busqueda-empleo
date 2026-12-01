@@ -48,6 +48,7 @@ public actor EmpleoRepository {
                 viability_score REAL,
                 ai_viability_summary TEXT,
                 application_channel TEXT NOT NULL DEFAULT 'unknown',
+                semantic_score REAL,
                 UNIQUE(portal, external_id)
             );
 
@@ -90,7 +91,29 @@ public actor EmpleoRepository {
                 json_value TEXT NOT NULL,
                 created_at REAL NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS interview_preps (
+                id TEXT PRIMARY KEY,
+                offer_id TEXT NOT NULL UNIQUE,
+                json_value TEXT NOT NULL,
+                created_at REAL NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS activity_logs (
+                id TEXT PRIMARY KEY,
+                timestamp REAL NOT NULL,
+                level TEXT NOT NULL,
+                category TEXT NOT NULL,
+                action TEXT NOT NULL,
+                message TEXT NOT NULL,
+                source TEXT NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_activity_logs_ts ON activity_logs(timestamp DESC);
             """)
+
+        // Idempotent column migration for existing v0.1.0/v0.2.0 SQLite databases
+        try? await db.execute("ALTER TABLE offers ADD COLUMN semantic_score REAL;")
     }
 
     // MARK: - Offers
@@ -109,8 +132,8 @@ public actor EmpleoRepository {
                     salary_period, required_languages_json, benefits_json, description,
                     requirements_json, published_at, fetched_at, status, is_viewed,
                     is_applied, applied_at, rejection_reasons_json, match_score,
-                    viability_score, ai_viability_summary, application_channel
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    semantic_score, viability_score, ai_viability_summary, application_channel
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(portal, external_id) DO UPDATE SET
                     url = excluded.url,
                     title = excluded.title,
@@ -128,6 +151,7 @@ public actor EmpleoRepository {
                     requirements_json = excluded.requirements_json,
                     published_at = COALESCE(excluded.published_at, offers.published_at),
                     match_score = COALESCE(excluded.match_score, offers.match_score),
+                    semantic_score = COALESCE(excluded.semantic_score, offers.semantic_score),
                     viability_score = COALESCE(excluded.viability_score, offers.viability_score),
                     ai_viability_summary = COALESCE(excluded.ai_viability_summary, offers.ai_viability_summary),
                     application_channel = excluded.application_channel,
@@ -165,6 +189,7 @@ public actor EmpleoRepository {
                 offer.appliedAt.map { .double($0.timeIntervalSince1970) } ?? .null,
                 .text(rejectionJSON),
                 offer.matchScore.map { .double($0) } ?? .null,
+                offer.semanticScore.map { .double($0) } ?? .null,
                 offer.viabilityScore.map { .double($0) } ?? .null,
                 offer.aiViabilitySummary.map { .text($0) } ?? .null,
                 .text(offer.applicationChannel.rawValue)
@@ -172,8 +197,17 @@ public actor EmpleoRepository {
         }
     }
 
+    private nonisolated static let offerColumns = """
+        id, portal, external_id, url, title, company, location,
+        latitude, longitude, work_mode, salary_min_eur, salary_max_eur,
+        salary_period, required_languages_json, benefits_json, description,
+        requirements_json, published_at, fetched_at, status, is_viewed,
+        is_applied, applied_at, rejection_reasons_json, match_score,
+        viability_score, ai_viability_summary, application_channel, semantic_score
+        """
+
     public func listOffers(status: OfferStatus? = nil, includeRejected: Bool = true) async throws -> [JobOffer] {
-        var sql = "SELECT * FROM offers"
+        var sql = "SELECT \(Self.offerColumns) FROM offers"
         var params: [SQLiteValue] = []
         if let status {
             sql += " WHERE status = ?"
@@ -190,7 +224,7 @@ public actor EmpleoRepository {
 
     public func findOffer(portal: PortalSource, externalId: String) async throws -> JobOffer? {
         let rows = try await db.query(
-            "SELECT * FROM offers WHERE portal = ? AND external_id = ? LIMIT 1;",
+            "SELECT \(Self.offerColumns) FROM offers WHERE portal = ? AND external_id = ? LIMIT 1;",
             parameters: [.text(portal.rawValue), .text(externalId)]
         ) { stmt in
             try Self.decodeOfferRow(stmt)
@@ -200,7 +234,7 @@ public actor EmpleoRepository {
 
     public func findOffer(id: UUID) async throws -> JobOffer? {
         let rows = try await db.query(
-            "SELECT * FROM offers WHERE id = ? LIMIT 1;",
+            "SELECT \(Self.offerColumns) FROM offers WHERE id = ? LIMIT 1;",
             parameters: [.text(id.uuidString)]
         ) { stmt in
             try Self.decodeOfferRow(stmt)
@@ -295,6 +329,17 @@ public actor EmpleoRepository {
             .double(viabilityScore),
             .text(summary),
             matchScore.map { .double($0) } ?? .null,
+            .text(offerId.uuidString)
+        ])
+    }
+
+    public func updateOfferSemanticScore(offerId: UUID, semanticScore: Double) async throws {
+        try await db.run("""
+            UPDATE offers
+            SET semantic_score = ?
+            WHERE id = ?;
+            """, parameters: [
+            .double(semanticScore),
             .text(offerId.uuidString)
         ])
     }
@@ -465,6 +510,117 @@ public actor EmpleoRepository {
         return try decodeJSON(ApplicationDraft.self, from: json)
     }
 
+    // MARK: - Interview Prep Guides
+
+    public func saveInterviewPrep(_ guide: InterviewPrepGuide) async throws {
+        let json = try encodeJSON(guide)
+        try await db.run("""
+            INSERT INTO interview_preps (id, offer_id, json_value, created_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(offer_id) DO UPDATE SET
+                id = excluded.id,
+                json_value = excluded.json_value,
+                created_at = excluded.created_at;
+            """, parameters: [
+            .text(guide.id.uuidString),
+            .text(guide.offerId.uuidString),
+            .text(json),
+            .double(guide.createdAt.timeIntervalSince1970)
+        ])
+    }
+
+    public func listInterviewPreps() async throws -> [InterviewPrepGuide] {
+        let rows = try await db.query("SELECT json_value FROM interview_preps ORDER BY created_at DESC;") { stmt in
+            SQLiteColumn.text(stmt, 0)
+        }
+        return try rows.compactMap { $0 }.map { try decodeJSON(InterviewPrepGuide.self, from: $0) }
+    }
+
+    public func interviewPrepForOffer(offerId: UUID) async throws -> InterviewPrepGuide? {
+        let rows = try await db.query(
+            "SELECT json_value FROM interview_preps WHERE offer_id = ? LIMIT 1;",
+            parameters: [.text(offerId.uuidString)]
+        ) { stmt in
+            SQLiteColumn.text(stmt, 0)
+        }
+        guard let json = rows.first ?? nil else { return nil }
+        return try decodeJSON(InterviewPrepGuide.self, from: json)
+    }
+
+    // MARK: - Unified Activity & Error Logs
+
+    public func appendActivityLog(_ entry: ActivityLogEntry, maxEntries: Int = 2000) async throws {
+        try await db.run("""
+            INSERT INTO activity_logs (id, timestamp, level, category, action, message, source)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                timestamp = excluded.timestamp,
+                level = excluded.level,
+                category = excluded.category,
+                action = excluded.action,
+                message = excluded.message,
+                source = excluded.source;
+            """, parameters: [
+            .text(entry.id.uuidString),
+            .double(entry.timestamp.timeIntervalSince1970),
+            .text(entry.level.rawValue),
+            .text(entry.category.rawValue),
+            .text(entry.action),
+            .text(entry.message),
+            .text(entry.source)
+        ])
+
+        if maxEntries > 0 {
+            try await db.run("""
+                DELETE FROM activity_logs
+                WHERE id NOT IN (
+                    SELECT id FROM activity_logs ORDER BY timestamp DESC LIMIT ?
+                );
+                """, parameters: [.int(Int64(maxEntries))])
+        }
+    }
+
+    public func listActivityLogs(
+        level: ActivityLogLevel? = nil,
+        category: ActivityLogCategory? = nil,
+        limit: Int = 500
+    ) async throws -> [ActivityLogEntry] {
+        var clauses: [String] = []
+        var params: [SQLiteValue] = []
+
+        if let level {
+            clauses.append("level = ?")
+            params.append(.text(level.rawValue))
+        }
+        if let category {
+            clauses.append("category = ?")
+            params.append(.text(category.rawValue))
+        }
+
+        var sql = "SELECT id, timestamp, level, category, action, message, source FROM activity_logs"
+        if !clauses.isEmpty {
+            sql += " WHERE " + clauses.joined(separator: " AND ")
+        }
+        sql += " ORDER BY timestamp DESC LIMIT ?;"
+        params.append(.int(Int64(max(1, limit))))
+
+        return try await db.query(sql, parameters: params) { stmt in
+            ActivityLogEntry(
+                id: UUID(uuidString: SQLiteColumn.text(stmt, 0) ?? "") ?? UUID(),
+                timestamp: Date(timeIntervalSince1970: SQLiteColumn.double(stmt, 1) ?? 0),
+                level: ActivityLogLevel(rawValue: SQLiteColumn.text(stmt, 2) ?? "info") ?? .info,
+                category: ActivityLogCategory(rawValue: SQLiteColumn.text(stmt, 3) ?? "system") ?? .system,
+                action: SQLiteColumn.text(stmt, 4) ?? "",
+                message: SQLiteColumn.text(stmt, 5) ?? "",
+                source: SQLiteColumn.text(stmt, 6) ?? "GUI"
+            )
+        }
+    }
+
+    public func clearActivityLogs() async throws {
+        try await db.run("DELETE FROM activity_logs;")
+    }
+
     // MARK: - Token Usage Ledger
 
     public func recordTokenUsage(_ record: TokenUsageRecord) async throws {
@@ -605,6 +761,7 @@ public actor EmpleoRepository {
         let viabilityScore = SQLiteColumn.double(stmt, 25)
         let aiSummary = SQLiteColumn.text(stmt, 26)
         let channelStr = SQLiteColumn.text(stmt, 27) ?? ApplicationChannel.unknown.rawValue
+        let semanticScore = SQLiteColumn.columnCount(stmt) > 28 ? SQLiteColumn.double(stmt, 28) : nil
 
         return JobOffer(
             id: UUID(uuidString: idStr) ?? UUID(),
@@ -632,6 +789,7 @@ public actor EmpleoRepository {
             appliedAt: appliedTs.map { Date(timeIntervalSince1970: $0) },
             rejectionReasons: (try? decodeJSON([String].self, from: rejectionJSON)) ?? [],
             matchScore: matchScore,
+            semanticScore: semanticScore,
             viabilityScore: viabilityScore,
             aiViabilitySummary: aiSummary,
             applicationChannel: ApplicationChannel(rawValue: channelStr) ?? .unknown
