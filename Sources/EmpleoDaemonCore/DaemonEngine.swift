@@ -23,6 +23,7 @@ public actor DaemonEngine {
     private let aggregator: PortalAggregator
     private let orchestrator: AIOrchestrator
     private let logFileURL: URL
+    private let notificationDeliverer: (any NotificationDelivering)?
 
     private var state: DaemonLifecycleState = .stopped
     private var lastRunAt: Date?
@@ -38,12 +39,14 @@ public actor DaemonEngine {
         repository: EmpleoRepository,
         aggregator: PortalAggregator,
         orchestrator: AIOrchestrator,
-        logFileURL: URL = AppPaths.daemonLogURL
+        logFileURL: URL = AppPaths.daemonLogURL,
+        notificationDeliverer: (any NotificationDelivering)? = nil
     ) {
         self.repository = repository
         self.aggregator = aggregator
         self.orchestrator = orchestrator
         self.logFileURL = logFileURL
+        self.notificationDeliverer = notificationDeliverer
     }
 
     public func currentStatus() -> DaemonStatusSnapshot {
@@ -207,6 +210,16 @@ public actor DaemonEngine {
                             )
                             try await repository.saveGeneratedMaterial(material)
                             appendLog("CV y carta generados para '\(offer.title)' (\(offer.company)). Riesgo auto-apply: \(material.autoApplyAssessment.riskLevel.displayName).")
+                        }
+
+                        if daemonConfig.notifyOnHighViability,
+                           analysis.viabilityScore >= daemonConfig.highViabilityNotificationThreshold,
+                           let notificationDeliverer {
+                            await notificationDeliverer.deliver(
+                                title: "Oferta compatible (\(Int(analysis.viabilityScore))%)",
+                                subtitle: offer.company,
+                                body: "\(offer.title) · \(offer.location)"
+                            )
                         }
                     } catch {
                         appendLog("Error IA analizando '\(offer.title)': \(error.localizedDescription)", level: "WARN")

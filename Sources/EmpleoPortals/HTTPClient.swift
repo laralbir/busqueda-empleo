@@ -57,6 +57,7 @@ public struct URLSessionHTTPClient: HTTPClient {
 public enum PortalSecretKeys {
     public static let infoJobsClientId = "portal.infojobs.client_id"
     public static let infoJobsClientSecret = "portal.infojobs.client_secret"
+    public static let infoJobsOAuthToken = "portal.infojobs.oauth_token"
     public static let adzunaAppId = "portal.adzuna.app_id"
     public static let adzunaAppKey = "portal.adzuna.app_key"
     public static let joobleAPIKey = "portal.jooble.api_key"
