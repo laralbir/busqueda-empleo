@@ -12,7 +12,8 @@ let package = Package(
         .library(name: "EmpleoPortals", targets: ["EmpleoPortals"]),
         .library(name: "EmpleoAI", targets: ["EmpleoAI"]),
         .library(name: "EmpleoDaemonCore", targets: ["EmpleoDaemonCore"]),
-        .executable(name: "empleo-daemon", targets: ["empleo-daemon"])
+        .executable(name: "empleo-daemon", targets: ["empleo-daemon"]),
+        .executable(name: "EmpleoRadarApp", targets: ["EmpleoRadarApp"])
     ],
     targets: [
         .target(
@@ -50,6 +51,14 @@ let package = Package(
         .executableTarget(
             name: "empleo-daemon",
             dependencies: ["EmpleoCore", "EmpleoStorage", "EmpleoPortals", "EmpleoAI", "EmpleoDaemonCore"]
+        ),
+        .executableTarget(
+            name: "EmpleoRadarApp",
+            dependencies: ["EmpleoCore", "EmpleoStorage", "EmpleoPortals", "EmpleoAI", "EmpleoDaemonCore"],
+            linkerSettings: [
+                .linkedFramework("SwiftUI"),
+                .linkedFramework("AppKit")
+            ]
         ),
         .testTarget(
             name: "EmpleoCoreTests",
