@@ -70,7 +70,7 @@ public actor DaemonEngine {
         schedulerTask?.cancel()
         state = .running
         lastError = nil
-        appendLog("Daemon iniciado (PID \(ProcessInfo.processInfo.processIdentifier)).")
+        await recordLog("Daemon iniciado (PID \(ProcessInfo.processInfo.processIdentifier)).", action: "Inicio del daemon")
 
         if runImmediately {
             _ = await executePass()
@@ -90,14 +90,14 @@ public actor DaemonEngine {
     public func pause() {
         guard state != .stopped else { return }
         state = .paused
-        appendLog("Daemon pausado por el usuario.")
+        appendLog("Daemon pausado por el usuario.", action: "Pausa del daemon")
     }
 
     public func resume() async {
         guard state == .paused || state == .error else { return }
         state = .running
         await refreshNextRunDate()
-        appendLog("Daemon reanudado.")
+        await recordLog("Daemon reanudado.", action: "Reanudación del daemon")
     }
 
     public func stop() {
@@ -105,7 +105,7 @@ public actor DaemonEngine {
         schedulerTask = nil
         state = .stopped
         nextRunAt = nil
-        appendLog("Daemon detenido.")
+        appendLog("Daemon detenido.", action: "Detención del daemon")
     }
 
     @discardableResult
@@ -131,7 +131,7 @@ public actor DaemonEngine {
         let previousState = state
         state = .runningPass
         lastError = nil
-        appendLog("Iniciando pasada de búsqueda en portales de España...")
+        await recordLog("Iniciando pasada de búsqueda en portales de España...", category: .portals, action: "Inicio de pasada")
 
         var newAcceptedCount = 0
         var rejectedCount = 0
@@ -147,12 +147,13 @@ public actor DaemonEngine {
 
             let report = await aggregator.fetchAll(criteria: criteria, enabledPortals: enabledPortals)
             for err in report.errors {
-                appendLog("Aviso portal \(err.portal.displayName): \(err.message)", level: "WARN")
+                await recordLog("Aviso portal \(err.portal.displayName): \(err.message)", level: "WARN", category: .portals, action: "Error de portal \(err.portal.displayName)")
             }
-            appendLog("Ofertas recolectadas tras deduplicación: \(report.offers.count).")
+            await recordLog("Ofertas recolectadas tras deduplicación: \(report.offers.count).", category: .portals, action: "Búsqueda completada")
 
             let evaluator = OfferEvaluator(orchestrator: orchestrator)
             let cvGenerator = ATSCVGenerator(orchestrator: orchestrator)
+            let embeddingService = EmbeddingService(orchestrator: orchestrator)
 
             for var offer in report.offers {
                 let existing = try await repository.findOffer(portal: offer.portal, externalId: offer.externalId)
@@ -162,11 +163,13 @@ public actor DaemonEngine {
                     offer.isApplied = existing.isApplied
                     offer.appliedAt = existing.appliedAt
                     offer.status = existing.status
+                    offer.semanticScore = existing.semanticScore
+                    offer.viabilityScore = existing.viabilityScore
                 }
 
                 let eval = OfferFilterEngine.evaluate(offer: offer, criteria: criteria, bannedCompanies: banned)
                 if eval.isRejected {
-                    // Rejected offers NEVER invoke any LLM (0 tokens spent)
+                    // Rejected offers NEVER invoke any LLM or embedding model (0 tokens spent)
                     offer.status = .rejected
                     offer.rejectionReasons = eval.rejectionReasons
                     offer.matchScore = 0
@@ -179,6 +182,18 @@ public actor DaemonEngine {
                 try await repository.upsertOffers([offer])
                 if existing == nil {
                     newAcceptedCount += 1
+                }
+
+                if daemonConfig.autoAnalyzeWithAI && offer.semanticScore == nil && offer.status != .rejected {
+                    do {
+                        let semScore = try await embeddingService.computeSemanticMatch(profile: profile, offer: offer)
+                        offer.semanticScore = semScore
+                        try await repository.updateOfferSemanticScore(offerId: offer.id, semanticScore: semScore)
+                    } catch AIError.noEligibleModel {
+                        // Embedding model optional — silently skip if not configured
+                    } catch {
+                        await recordLog("Aviso embeddings para '\(offer.title)': \(error.localizedDescription)", level: "WARN", category: .ai, action: "Error embeddings")
+                    }
                 }
 
                 let shouldRunAI = daemonConfig.autoAnalyzeWithAI
@@ -209,7 +224,7 @@ public actor DaemonEngine {
                                 autoApplyPolicy: daemonConfig.autoApplyPolicy
                             )
                             try await repository.saveGeneratedMaterial(material)
-                            appendLog("CV y carta generados para '\(offer.title)' (\(offer.company)). Riesgo auto-apply: \(material.autoApplyAssessment.riskLevel.displayName).")
+                            await recordLog("CV y carta generados para '\(offer.title)' (\(offer.company)). Riesgo auto-apply: \(material.autoApplyAssessment.riskLevel.displayName).", category: .materials, action: "Generación automática de CV")
                         }
 
                         if daemonConfig.notifyOnHighViability,
@@ -218,11 +233,11 @@ public actor DaemonEngine {
                             await notificationDeliverer.deliver(
                                 title: "Oferta compatible (\(Int(analysis.viabilityScore))%)",
                                 subtitle: offer.company,
-                                body: "\(offer.title) · \(offer.location)"
+                                body: "\(offer.title) · \(offer.displayLocation)"
                             )
                         }
                     } catch {
-                        appendLog("Error IA analizando '\(offer.title)': \(error.localizedDescription)", level: "WARN")
+                        await recordLog("Error IA analizando '\(offer.title)': \(error.localizedDescription)", level: "WARN", category: .ai, action: "Error análisis IA")
                     }
                 }
             }
@@ -233,17 +248,60 @@ public actor DaemonEngine {
             lastPassAnalyzedOffers = analyzedCount
             nextRunAt = ScheduleCalculator.nextRunDate(config: daemonConfig, lastRunAt: lastRunAt)
             state = previousState == .paused ? .paused : .running
-            appendLog("Pasada completada: \(newAcceptedCount) nuevas, \(rejectedCount) rechazadas, \(analyzedCount) analizadas con IA.")
+            await recordLog("Pasada completada: \(newAcceptedCount) nuevas, \(rejectedCount) rechazadas, \(analyzedCount) analizadas con IA.", category: .daemon, action: "Fin de pasada")
         } catch {
             lastError = error.localizedDescription
             state = .error
-            appendLog("Error en pasada del daemon: \(error.localizedDescription)", level: "ERROR")
+            await recordLog("Error en pasada del daemon: \(error.localizedDescription)", level: "ERROR", category: .daemon, action: "Error crítico de pasada")
         }
 
         return currentStatus()
     }
 
-    private func appendLog(_ message: String, level: String = "INFO") {
+    private func recordLog(
+        _ message: String,
+        level: String = "INFO",
+        category: ActivityLogCategory = .daemon,
+        action: String = "Daemon"
+    ) async {
+        let entry = writeLocalLog(message, level: level)
+        let mappedLevel: ActivityLogLevel
+        switch level.uppercased() {
+        case "ERROR": mappedLevel = .error
+        case "WARN", "WARNING": mappedLevel = .warning
+        default: mappedLevel = .info
+        }
+        let activityEntry = ActivityLogEntry(
+            id: entry.id,
+            timestamp: entry.timestamp,
+            level: mappedLevel,
+            category: category,
+            action: action,
+            message: message,
+            source: "Daemon"
+        )
+        try? await repository.appendActivityLog(activityEntry)
+    }
+
+    private func appendLog(_ message: String, level: String = "INFO", action: String = "Daemon") {
+        let entry = writeLocalLog(message, level: level)
+        let activityEntry = ActivityLogEntry(
+            id: entry.id,
+            timestamp: entry.timestamp,
+            level: level.uppercased() == "ERROR" ? .error : (level.uppercased() == "WARN" ? .warning : .info),
+            category: .daemon,
+            action: action,
+            message: message,
+            source: "Daemon"
+        )
+        let repo = repository
+        Task {
+            try? await repo.appendActivityLog(activityEntry)
+        }
+    }
+
+    @discardableResult
+    private func writeLocalLog(_ message: String, level: String) -> DaemonLogEntry {
         let entry = DaemonLogEntry(level: level, message: message)
         logs.append(entry)
         if logs.count > 500 {
@@ -263,5 +321,6 @@ public actor DaemonEngine {
                 try? data.write(to: logFileURL)
             }
         }
+        return entry
     }
 }

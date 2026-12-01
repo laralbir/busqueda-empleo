@@ -158,4 +158,103 @@ struct DaemonEngineTests {
         status = await engine.currentStatus()
         #expect(status.state == .stopped)
     }
+
+    @Test("Computes semanticScore with bge-m3 on accepted offers only and writes daemon activity logs")
+    func daemonComputesSemanticScoreAndLogsActivity() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("DaemonSemanticTests-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let repo = try await EmpleoRepository(databaseURL: dir.appendingPathComponent("test.sqlite"))
+        try await repo.saveCandidateProfile(CandidateProfile(
+            fullName: "Carlos",
+            headline: "Senior Swift macOS",
+            skills: [SkillItem(name: "Swift")]
+        ))
+        try await repo.saveSearchCriteria(SearchCriteria(
+            targetRoles: ["Swift"],
+            allowedWorkModes: [.remote],
+            rejection: RejectionCriteria(excludedRoles: ["PHP"])
+        ))
+        try await repo.savePortalSettings([PortalSettings(portal: .remotive, isEnabled: true)])
+
+        let embedModel = LLMModelConfig(
+            name: "Ollama bge-m3",
+            provider: .ollama,
+            modelIdentifier: "bge-m3",
+            endpointURL: "http://localhost:11434",
+            isLocal: true,
+            capabilities: [.embedding]
+        )
+        let genModel = LLMModelConfig(
+            name: "Ollama qwen3:8b",
+            provider: .ollama,
+            modelIdentifier: "qwen3:8b",
+            endpointURL: "http://localhost:11434",
+            isLocal: true,
+            capabilities: [.triage, .extraction, .deepAnalysis]
+        )
+        try await repo.saveLLMModels([embedModel, genModel])
+        try await repo.saveOrchestratorConfig(OrchestratorConfig(
+            extractionModelId: genModel.id,
+            embeddingModelId: embedModel.id
+        ))
+        try await repo.saveDaemonConfig(DaemonConfig(
+            autoAnalyzeWithAI: true,
+            autoGenerateMaterials: false,
+            minimumMatchScoreForAI: 95 // Skip generative eval so only embeddings run
+        ))
+
+        let accepted = JobOffer(
+            portal: .remotive,
+            externalId: "acc-1",
+            url: URL(string: "https://remotive.com/acc-1")!,
+            title: "Senior Swift Developer",
+            company: "Good Co",
+            location: "Madrid",
+            workMode: .remote
+        )
+        let rejected = JobOffer(
+            portal: .remotive,
+            externalId: "rej-1",
+            url: URL(string: "https://remotive.com/rej-1")!,
+            title: "PHP Legacy Developer",
+            company: "Legacy Co",
+            location: "Madrid",
+            workMode: .remote
+        )
+
+        actor EmbedCounter: HTTPClient {
+            var embedCalls = 0
+            func send(_ request: HTTPRequest) async throws -> HTTPResponse {
+                if request.url.path == "/api/embed" {
+                    embedCalls += 1
+                    return HTTPResponse(statusCode: 200, body: Data(#"{"embeddings":[[0.8,0.6]]}"#.utf8))
+                }
+                return HTTPResponse(statusCode: 500, body: Data())
+            }
+        }
+
+        let http = EmbedCounter()
+        let engine = DaemonEngine(
+            repository: repo,
+            aggregator: PortalAggregator(connectors: [StaticPortalConnector(offers: [accepted, rejected])]),
+            orchestrator: AIOrchestrator(repository: repo, secretStore: InMemorySecretStore(), httpClient: http),
+            logFileURL: dir.appendingPathComponent("daemon.log")
+        )
+
+        _ = await engine.triggerPassNow()
+
+        // 2 embed calls for accepted offer (profile + offer), 0 for rejected offer
+        #expect(await http.embedCalls == 2)
+
+        let storedAccepted = try await repo.findOffer(id: accepted.id)
+        #expect(storedAccepted?.semanticScore == 100.0)
+        let storedRejected = try await repo.findOffer(id: rejected.id)
+        #expect(storedRejected?.semanticScore == nil)
+
+        let logs = try await repo.listActivityLogs()
+        #expect(!logs.isEmpty)
+        #expect(logs.allSatisfy { $0.source == "Daemon" })
+    }
 }

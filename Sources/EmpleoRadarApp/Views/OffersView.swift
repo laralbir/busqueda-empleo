@@ -138,6 +138,14 @@ private struct OfferRowView: View {
                     .font(.headline)
                     .lineLimit(1)
                 Spacer()
+                if let sem = offer.semanticScore {
+                    Text("Sem \(Int(sem))%")
+                        .font(.caption2.bold())
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Color.teal.opacity(0.2))
+                        .clipShape(Capsule())
+                }
                 if let score = offer.viabilityScore {
                     Text("IA \(Int(score))%")
                         .font(.caption2.bold())
@@ -147,9 +155,21 @@ private struct OfferRowView: View {
                         .clipShape(Capsule())
                 }
             }
-            Text("\(offer.company) · \(offer.location)")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+            HStack(spacing: 4) {
+                Text(offer.company)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Text("·")
+                    .foregroundStyle(.secondary)
+                Image(systemName: "mappin.and.ellipse")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                Text(offer.displayLocation)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
             HStack(spacing: 6) {
                 Badge(text: offer.portal.displayName, color: .blue)
                 Badge(text: offer.workMode.displayName, color: .purple)
@@ -177,8 +197,11 @@ private struct OfferDetailView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(offer.title)
                             .font(.title2.bold())
-                        Text("\(offer.company) · \(offer.location)")
+                        Text(offer.company)
                             .font(.title3)
+                            .foregroundStyle(.secondary)
+                        Label(offer.displayLocation, systemImage: "mappin.and.ellipse")
+                            .font(.subheadline.weight(.medium))
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -219,6 +242,11 @@ private struct OfferDetailView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .disabled(appState.isBusy || offer.status == .rejected)
+
+                    Button("Preparar Entrevista") {
+                        Task { await appState.generateInterviewPrep(for: offer) }
+                    }
+                    .disabled(appState.isBusy || offer.status == .rejected)
                 }
 
                 if !offer.rejectionReasons.isEmpty {
@@ -236,6 +264,8 @@ private struct OfferDetailView: View {
 
                 GroupBox("Detalles de la vacante") {
                     VStack(alignment: .leading, spacing: 6) {
+                        Text("Ciudad / Ubicación: \(locationDetailText)")
+                            .bold()
                         Text("Portal: \(offer.portal.displayName) · Modalidad: \(offer.workMode.displayName)")
                         if offer.salaryMinEUR != nil || offer.salaryMaxEUR != nil {
                             Text("Salario EUR: \(offer.salaryMinEUR.map(String.init) ?? "?") – \(offer.salaryMaxEUR.map(String.init) ?? "?") (\(offer.salaryPeriod.rawValue))")
@@ -247,6 +277,9 @@ private struct OfferDetailView: View {
                         }
                         if let matchScore = offer.matchScore {
                             Text("Encaje criterios: \(Int(matchScore))%")
+                        }
+                        if let semanticScore = offer.semanticScore {
+                            Text("Similitud semántica: \(Int(semanticScore))%")
                         }
                         if let summary = offer.aiViabilitySummary {
                             Divider()
@@ -265,6 +298,16 @@ private struct OfferDetailView: View {
             }
             .padding()
         }
+    }
+
+    private var locationDetailText: String {
+        let base = offer.displayLocation
+        let origin = appState.criteria.locationQuery?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !origin.isEmpty,
+              let dist = SpainGeoDatabase.distanceKm(from: origin, to: offer.displayLocation) else {
+            return base
+        }
+        return "\(base) · a \(Int(dist.rounded())) km de \(origin)"
     }
 }
 

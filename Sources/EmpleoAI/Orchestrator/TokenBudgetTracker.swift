@@ -39,4 +39,21 @@ public struct TokenBudgetTracker: Sendable {
         )
         try await repository.recordTokenUsage(record)
     }
+
+    public func recordEmbedding(
+        model: LLMModelConfig,
+        response: EmbeddingResponse
+    ) async throws {
+        let record = TokenUsageRecord(
+            modelId: model.id,
+            modelName: model.name,
+            provider: model.provider,
+            taskType: .embedding,
+            inputTokens: response.inputTokens,
+            outputTokens: 0,
+            estimatedCostUSD: response.estimatedCostUSD,
+            isLocal: model.isLocal
+        )
+        try await repository.recordTokenUsage(record)
+    }
 }

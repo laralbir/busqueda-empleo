@@ -57,7 +57,7 @@ public enum ProfileCVImporter {
         let userPrompt = "TEXTO DEL CV:\n\(rawText.prefix(16000))"
 
         do {
-            let execution = try await orchestrator.execute(task: .deepAnalysis, systemPrompt: systemPrompt, userPrompt: userPrompt)
+            let execution = try await orchestrator.execute(task: .extraction, systemPrompt: systemPrompt, userPrompt: userPrompt)
             let jsonStr = LLMCostCalculator.extractJSONObject(from: execution.response.content)
             guard let data = jsonStr.data(using: .utf8),
                   let dto = try? JSONDecoder().decode(ImportedProfileDTO.self, from: data) else {

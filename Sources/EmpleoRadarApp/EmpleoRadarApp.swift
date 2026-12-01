@@ -9,6 +9,7 @@ enum SidebarSection: String, CaseIterable, Identifiable {
     case criteria = "Criterios y Portales"
     case aiModels = "Modelos IA"
     case daemon = "Daemon"
+    case logs = "Registro"
     case updates = "Actualizaciones"
 
     var id: String { rawValue }
@@ -21,6 +22,7 @@ enum SidebarSection: String, CaseIterable, Identifiable {
         case .criteria: return "slider.horizontal.3"
         case .aiModels: return "cpu.fill"
         case .daemon: return "bolt.circle.fill"
+        case .logs: return "list.bullet.rectangle.portrait"
         case .updates: return "arrow.down.circle.fill"
         }
     }
@@ -145,6 +147,8 @@ struct MainContentView: View {
                         AIModelsView(appState: appState)
                     case .daemon:
                         DaemonView(appState: appState)
+                    case .logs:
+                        ActivityLogView(appState: appState)
                     case .updates:
                         UpdatesView(appState: appState)
                     }
