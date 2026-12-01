@@ -352,6 +352,14 @@ public actor EmpleoRepository {
         try await loadConfig(key: "portal_settings") ?? PortalSettings.defaults
     }
 
+    public func saveMCPPortalServers(_ servers: [MCPPortalServerConfig]) async throws {
+        try await saveConfig(servers, key: "mcp_portal_servers")
+    }
+
+    public func listMCPPortalServers() async throws -> [MCPPortalServerConfig] {
+        try await loadConfig(key: "mcp_portal_servers") ?? []
+    }
+
     public func saveLLMModels(_ models: [LLMModelConfig]) async throws {
         try await saveConfig(models, key: "llm_models")
     }

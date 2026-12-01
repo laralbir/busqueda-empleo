@@ -15,6 +15,7 @@ public final class AppState {
     public var profile: CandidateProfile = CandidateProfile()
     public var criteria: SearchCriteria = SearchCriteria()
     public var portalSettings: [PortalSettings] = PortalSettings.defaults
+    public var mcpPortalServers: [MCPPortalServerConfig] = []
     public var llmModels: [LLMModelConfig] = []
     public var orchestratorConfig: OrchestratorConfig = OrchestratorConfig()
     public var daemonConfig: DaemonConfig = DaemonConfig()
@@ -57,6 +58,7 @@ public final class AppState {
             profile = try await repo.loadCandidateProfile()
             criteria = try await repo.loadSearchCriteria()
             portalSettings = try await repo.loadPortalSettings()
+            mcpPortalServers = try await repo.listMCPPortalServers()
             llmModels = try await repo.listLLMModels()
             orchestratorConfig = try await repo.loadOrchestratorConfig()
             daemonConfig = try await repo.loadDaemonConfig()
@@ -167,7 +169,11 @@ public final class AppState {
         isBusy = true
         defer { isBusy = false }
 
-        let aggregator = PortalAggregator.makeDefault(secretStore: secretStore)
+        let aggregator = PortalAggregator.makeDefault(
+            secretStore: secretStore,
+            portalSettings: portalSettings,
+            mcpServers: mcpPortalServers
+        )
         let enabled = Set(portalSettings.filter(\.isEnabled).map(\.portal))
         let report = await aggregator.fetchAll(criteria: criteria, enabledPortals: enabled)
 
@@ -344,8 +350,21 @@ public final class AppState {
         do {
             try await repo.saveSearchCriteria(criteria)
             try await repo.savePortalSettings(portalSettings)
-            statusBanner = "Criterios, reglas de rechazo y portales guardados."
+            try await repo.saveMCPPortalServers(mcpPortalServers)
+            statusBanner = "Criterios, reglas de rechazo, portales y servidores MCP guardados."
         } catch { errorBanner = error.localizedDescription }
+    }
+
+    public func discoverMCPTools(for server: MCPPortalServerConfig, token: String?) async -> [MCPToolDescriptor] {
+        do {
+            let client = MCPClient()
+            let tools = try await client.listTools(server: server, bearerToken: token)
+            statusBanner = "MCP '\(server.name)' devolvió \(tools.count) herramienta(s)."
+            return tools
+        } catch {
+            errorBanner = "Error consultando MCP '\(server.name)': \(error.localizedDescription)"
+            return []
+        }
     }
 
     public func saveAIModelsAndOrchestrator() async {
