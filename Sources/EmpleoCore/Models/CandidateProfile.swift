@@ -104,6 +104,7 @@ public struct CandidateProfile: Codable, Sendable, Equatable {
     public var email: String
     public var phone: String
     public var location: String
+    public var contactSchedule: String?
     public var summary: String
     public var personalWebsite: String?
     public var portfolioURL: String?
@@ -121,6 +122,7 @@ public struct CandidateProfile: Codable, Sendable, Equatable {
         email: String = "",
         phone: String = "",
         location: String = "Madrid, España",
+        contactSchedule: String? = nil,
         summary: String = "",
         personalWebsite: String? = nil,
         portfolioURL: String? = nil,
@@ -140,6 +142,7 @@ public struct CandidateProfile: Codable, Sendable, Equatable {
         self.email = email
         self.phone = phone
         self.location = location
+        self.contactSchedule = contactSchedule
         self.summary = summary
         self.personalWebsite = personalWebsite
         self.portfolioURL = portfolioURL
