@@ -1,0 +1,84 @@
+import EmpleoCore
+import EmpleoPortals
+import Foundation
+
+public struct OpenAICompatibleClient: LLMClient {
+    private let httpClient: HTTPClient
+
+    public init(httpClient: HTTPClient = URLSessionHTTPClient()) {
+        self.httpClient = httpClient
+    }
+
+    public func complete(
+        model: LLMModelConfig,
+        systemPrompt: String,
+        userPrompt: String,
+        apiKey: String?
+    ) async throws -> LLMCompletionResponse {
+        let endpoint = model.endpointURL.isEmpty ? "https://api.openai.com/v1/chat/completions" : model.endpointURL
+        guard let url = URL(string: endpoint) else {
+            throw AIError.invalidEndpoint(endpoint)
+        }
+
+        let payload: [String: Any] = [
+            "model": model.modelIdentifier,
+            "messages": [
+                ["role": "system", "content": systemPrompt],
+                ["role": "user", "content": userPrompt]
+            ]
+        ]
+        let bodyData = try JSONSerialization.data(withJSONObject: payload)
+        var headers = ["Content-Type": "application/json", "Accept": "application/json"]
+        if let apiKey, !apiKey.isEmpty {
+            headers["Authorization"] = "Bearer \(apiKey)"
+        } else if !model.isLocal {
+            throw AIError.missingAPIKey(modelName: model.name)
+        }
+
+        let response = try await httpClient.send(HTTPRequest(
+            url: url,
+            method: "POST",
+            headers: headers,
+            body: bodyData
+        ))
+        guard (200..<300).contains(response.statusCode) else {
+            throw AIError.httpError(statusCode: response.statusCode, body: String(data: response.body, encoding: .utf8) ?? "")
+        }
+
+        let decoded = try JSONDecoder().decode(OpenAIChatResponse.self, from: response.body)
+        let text = decoded.choices.first?.message.content ?? ""
+        let inTokens = decoded.usage?.promptTokens ?? max(1, (systemPrompt.count + userPrompt.count) / 4)
+        let outTokens = decoded.usage?.completionTokens ?? max(1, text.count / 4)
+        let cost = LLMCostCalculator.estimatedCostUSD(model: model, inputTokens: inTokens, outputTokens: outTokens)
+
+        return LLMCompletionResponse(
+            content: text,
+            inputTokens: inTokens,
+            outputTokens: outTokens,
+            estimatedCostUSD: cost
+        )
+    }
+}
+
+private struct OpenAIChatResponse: Decodable {
+    let choices: [Choice]
+    let usage: Usage?
+
+    struct Choice: Decodable {
+        let message: Message
+    }
+
+    struct Message: Decodable {
+        let content: String
+    }
+
+    struct Usage: Decodable {
+        let promptTokens: Int?
+        let completionTokens: Int?
+
+        enum CodingKeys: String, CodingKey {
+            case promptTokens = "prompt_tokens"
+            case completionTokens = "completion_tokens"
+        }
+    }
+}
