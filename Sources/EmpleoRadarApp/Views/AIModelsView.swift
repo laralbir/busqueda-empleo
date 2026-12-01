@@ -243,6 +243,9 @@ private struct LLMModelEditorSheet: View {
     @State private var apiKeyInput: String = ""
     @State private var clearAPIKey: Bool = false
     @State private var hasStoredKey: Bool = false
+    @State private var availableModels: [AvailableModelOption] = []
+    @State private var isLoadingModels: Bool = false
+    @State private var modelsHint: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -266,6 +269,47 @@ private struct LLMModelEditorSheet: View {
                         inputCost = 0
                         outputCost = 0
                     }
+                    availableModels = ModelCatalogService.curatedPresets(for: newVal)
+                    modelsHint = nil
+                    if !newVal.requiresAPIKey || !apiKeyInput.isEmpty || (editingModel != nil && hasStoredKey) {
+                        Task { await refreshAvailableModels() }
+                    }
+                }
+
+                HStack(spacing: 8) {
+                    Picker("Modelos disponibles", selection: Binding(
+                        get: {
+                            availableModels.contains(where: { $0.modelId == modelId }) ? modelId : "__custom__"
+                        },
+                        set: { picked in
+                            guard picked != "__custom__" else { return }
+                            modelId = picked
+                            if let opt = availableModels.first(where: { $0.modelId == picked }), opt.isEmbedding {
+                                capabilities = [.embedding]
+                            }
+                        }
+                    )) {
+                        Text("Personalizado (\(modelId))").tag("__custom__")
+                        ForEach(availableModels) { opt in
+                            Text(opt.displayName).tag(opt.modelId)
+                        }
+                    }
+
+                    if isLoadingModels {
+                        ProgressView()
+                            .controlSize(.small)
+                    } else {
+                        Button("Cargar") {
+                            Task { await refreshAvailableModels() }
+                        }
+                        .help("Consultar modelos disponibles en vivo desde el proveedor")
+                    }
+                }
+
+                if let modelsHint {
+                    Text(modelsHint)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
                 }
 
                 TextField("Identificador del modelo", text: $modelId)
@@ -370,7 +414,7 @@ private struct LLMModelEditorSheet: View {
             }
         }
         .padding()
-        .frame(width: 560, height: 590)
+        .frame(width: 580, height: 630)
         .task {
             if let existing = editingModel {
                 name = existing.name
@@ -385,10 +429,27 @@ private struct LLMModelEditorSheet: View {
                 outputCost = existing.outputCostPerMillionUSD
                 capabilities = existing.capabilities
                 hasStoredKey = await appState.hasStoredAPIKey(for: existing)
+                availableModels = ModelCatalogService.curatedPresets(for: existing.provider)
+                await refreshAvailableModels()
             } else {
                 applyDefaults(for: .ollama)
+                availableModels = ModelCatalogService.curatedPresets(for: .ollama)
+                await refreshAvailableModels()
             }
         }
+    }
+
+    private func refreshAvailableModels() async {
+        isLoadingModels = true
+        defer { isLoadingModels = false }
+        let result = await appState.fetchAvailableModels(
+            provider: provider,
+            endpointURL: endpointURL,
+            existingModel: editingModel,
+            typedAPIKey: apiKeyInput
+        )
+        availableModels = result.options
+        modelsHint = result.hint
     }
 
     private func applyDefaults(for selectedProvider: LLMProviderType) {
