@@ -21,11 +21,13 @@ public struct AntigravityGeminiClient: LLMClient {
 
         let base = model.endpointURL.isEmpty ? "https://generativelanguage.googleapis.com/v1beta" : model.endpointURL
         let cleanBase = base.hasSuffix("/") ? String(base.dropLast()) : base
+        let trimmedId = model.modelIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedModelId = trimmedId.hasPrefix("models/") ? String(trimmedId.dropFirst("models/".count)) : trimmedId
         let urlString: String
         if cleanBase.contains(":generateContent") {
             urlString = cleanBase
         } else {
-            urlString = "\(cleanBase)/models/\(model.modelIdentifier):generateContent?key=\(apiKey)"
+            urlString = "\(cleanBase)/models/\(normalizedModelId):generateContent?key=\(apiKey)"
         }
         guard let url = URL(string: urlString) else {
             throw AIError.invalidEndpoint(urlString)

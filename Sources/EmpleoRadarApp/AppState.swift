@@ -594,7 +594,12 @@ public final class AppState {
                 let caps: Set<AITaskType> = isEmbed
                     ? [.embedding]
                     : [.triage, .extraction, .deepAnalysis, .cvGeneration, .coverLetter, .interviewPrep, .orchestrator]
-                if !llmModels.contains(where: { $0.provider == .ollama && $0.modelIdentifier == name }) {
+                if let existingIdx = llmModels.firstIndex(where: { $0.provider == .ollama && $0.modelIdentifier == name }) {
+                    if isEmbed && llmModels[existingIdx].capabilities != [.embedding] {
+                        llmModels[existingIdx].capabilities = [.embedding]
+                        llmModels[existingIdx].priority = min(llmModels[existingIdx].priority, 5)
+                    }
+                } else {
                     llmModels.append(LLMModelConfig(
                         name: "Ollama \(name)",
                         provider: .ollama,
@@ -857,6 +862,62 @@ public final class AppState {
         } catch {
             errorBanner = error.localizedDescription
             await logActivity(level: .error, category: .system, action: "Error instalando actualización", message: error.localizedDescription)
+        }
+    }
+
+    // MARK: - Backup Export & Restore
+
+    public func exportBackup(to url: URL, includeOffersAndMaterials: Bool = true) async {
+        guard let repo = repository else { return }
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            let archive = try await BackupService.writeBackupFile(
+                from: repo,
+                to: url,
+                includeOffersAndMaterials: includeOffersAndMaterials
+            )
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+            let msg = "Backup guardado en '\(url.lastPathComponent)': \(archive.summaryText)"
+            statusBanner = msg
+            await logActivity(level: .info, category: .system, action: "Exportar backup", message: msg)
+        } catch {
+            errorBanner = "Error exportando backup: \(error.localizedDescription)"
+            await logActivity(level: .error, category: .system, action: "Error exportando backup", message: error.localizedDescription)
+        }
+    }
+
+    public func exportQuickBackup(includeOffersAndMaterials: Bool = true) async {
+        do {
+            try AppPaths.ensureDirectoriesExist()
+            let formatter = DateFormatter()
+            formatter.dateFormat = "yyyyMMdd-HHmmss"
+            let stamp = formatter.string(from: Date())
+            let url = AppPaths.exportsDirectory.appendingPathComponent("EmpleoRadar-Backup-\(stamp).json")
+            await exportBackup(to: url, includeOffersAndMaterials: includeOffersAndMaterials)
+        } catch {
+            errorBanner = "No se pudo preparar directorio de exportación: \(error.localizedDescription)"
+            await logActivity(level: .error, category: .system, action: "Error backup rápido", message: error.localizedDescription)
+        }
+    }
+
+    public func restoreBackup(from url: URL, restoreOffersAndMaterials: Bool = true) async {
+        guard let repo = repository else { return }
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            let archive = try await BackupService.restoreBackup(
+                from: url,
+                into: repo,
+                restoreOffersAndMaterials: restoreOffersAndMaterials
+            )
+            await reloadAll()
+            let msg = "Backup restaurado desde '\(url.lastPathComponent)' (v\(archive.appVersion)): \(archive.summaryText)"
+            statusBanner = msg
+            await logActivity(level: .info, category: .system, action: "Restaurar backup", message: msg)
+        } catch {
+            errorBanner = "Error restaurando backup: \(error.localizedDescription)"
+            await logActivity(level: .error, category: .system, action: "Error restaurando backup", message: error.localizedDescription)
         }
     }
 

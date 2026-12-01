@@ -10,7 +10,7 @@ enum SidebarSection: String, CaseIterable, Identifiable {
     case aiModels = "Modelos IA"
     case daemon = "Daemon"
     case logs = "Registro"
-    case updates = "Actualizaciones"
+    case updates = "Backup y Updates"
 
     var id: String { rawValue }
 

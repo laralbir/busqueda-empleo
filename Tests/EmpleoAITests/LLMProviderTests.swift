@@ -119,6 +119,19 @@ struct LLMProviderTests {
         #expect(geminiResp.inputTokens == 400)
         #expect(geminiResp.outputTokens == 200)
 
+        let prefixedConfig = LLMModelConfig(
+            name: "Gemini 3.1 Preview",
+            provider: .antigravityGemini,
+            modelIdentifier: "models/gemini-3.1-pro-preview",
+            endpointURL: "https://generativelanguage.googleapis.com/v1beta",
+            isLocal: false
+        )
+        _ = try await AntigravityGeminiClient(httpClient: geminiClientMock)
+            .complete(model: prefixedConfig, systemPrompt: "sys", userPrompt: "usr", apiKey: "gem-key")
+        let geminiCalls = await geminiClientMock.calls
+        #expect(geminiCalls.last?.url.path.contains("/models/models/") == false)
+        #expect(geminiCalls.last?.url.path.contains("/models/gemini-3.1-pro-preview:generateContent") == true)
+
         let oaiMock = MockAIHTTPClient { _ in
             let body = """
             {

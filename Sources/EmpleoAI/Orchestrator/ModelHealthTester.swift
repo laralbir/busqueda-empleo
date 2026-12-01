@@ -84,8 +84,7 @@ public struct ModelHealthTester: Sendable {
         if model.capabilities == [.embedding] {
             return true
         }
-        return model.capabilities.contains(.embedding)
-            && OllamaClient.isEmbeddingModelName(model.modelIdentifier)
+        return OllamaClient.isEmbeddingModelName(model.modelIdentifier)
     }
 
     private func runEmbeddingTest(model: LLMModelConfig, apiKey: String?) async throws -> EmbeddingResponse {
